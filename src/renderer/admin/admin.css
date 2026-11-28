@@ -268,3 +268,98 @@ button.ghost:hover { background: #eef1f6; }
 .status { font-size: 0.88rem; color: var(--muted); }
 .status[data-kind="ok"] { color: var(--accent-dark); }
 .status[data-kind="error"] { color: var(--danger); }
+
+/* Management (photos / outbox / export) */
+
+.topbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.nav-divider {
+  height: 1px;
+  margin: 10px 8px;
+  background: #d3dae6;
+}
+
+.manage-panel { max-width: none; }
+
+.manage-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 18px;
+}
+
+.manage-head h2 { margin-bottom: 4px; }
+
+.button-row { display: flex; flex-wrap: wrap; gap: 10px; }
+
+.filter-row { max-width: 240px; margin-bottom: 18px; }
+
+button.danger {
+  padding: 10px 18px;
+  border: 1px solid var(--danger);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--danger);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+button.danger:hover { background: #fdeceb; }
+
+.record-list { display: grid; gap: 10px; }
+
+.record {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+.record .thumb {
+  flex: 0 0 64px;
+  width: 64px;
+  height: 64px;
+  border-radius: 8px;
+  background: #eef1f6;
+  object-fit: cover;
+}
+
+.record-info {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.record-info span { color: var(--muted); font-size: 0.85rem; }
+.record-info strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.record-info .state-active { color: var(--accent-dark); }
+.record-info .state-failed { color: var(--danger); }
+
+.table-scroll { overflow-x: auto; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
+
+.record-table { width: 100%; border-collapse: collapse; }
+.record-table th, .record-table td { padding: 10px 12px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+.record-table th { font-size: 0.8rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+.record-table tr:last-child td { border-bottom: 0; }
+.record-table .actions-cell { display: flex; gap: 6px; white-space: nowrap; }
+.record-table button { padding: 6px 10px; font-size: 0.85rem; }
+.record-table .last-error { max-width: 260px; color: var(--danger); font-size: 0.85rem; }
+
+.export-result {
+  margin: 16px 0;
+  padding: 12px;
+  background: #e8f3f0;
+  border-radius: 8px;
+  color: var(--accent-dark);
+  overflow-wrap: anywhere;
+}

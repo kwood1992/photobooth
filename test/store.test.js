@@ -127,6 +127,44 @@ test('a claimed photo can expire on timeout', (t) => {
   assert.equal(timedOut.claimedBy, null);
 });
 
+test('deleteDelivery and deletePhoto remove only the requested record', (t) => {
+  const filePath = storePath(t);
+  const store = createStore(filePath);
+  const one = store.addPhoto({ filename: 'a.jpg', path: '/p/a.jpg' });
+  const two = store.addPhoto({ filename: 'b.jpg', path: '/p/b.jpg' });
+  const first = store.addDelivery({ email: 'a@b', consent: true, photoIds: [one.id] });
+  const second = store.addDelivery({ email: 'c@d', consent: false, photoIds: [two.id] });
+
+  assert.deepEqual(store.deleteDelivery(first.id), first);
+  assert.deepEqual(store.listDeliveries().map((item) => item.id), [second.id]);
+  assert.throws(() => store.deleteDelivery(first.id), /Delivery not found/);
+
+  assert.deepEqual(store.deletePhoto(one.id), one);
+  assert.deepEqual(store.listPhotos().map((item) => item.id), [two.id]);
+  assert.throws(() => store.deletePhoto(one.id), /Photo not found/);
+
+  const reloaded = createStore(filePath);
+  assert.equal(reloaded.listDeliveries().length, 1);
+  assert.equal(reloaded.listPhotos().length, 1);
+});
+
+test('clearEvent wipes photos and deliveries but keeps config', (t) => {
+  const filePath = storePath(t);
+  const store = createStore(filePath);
+  store.setConfig({ watchedFolder: '/keep/me' });
+  store.addPhoto({ filename: 'a.jpg', path: '/p/a.jpg' });
+  store.addDelivery({ email: 'a@b', consent: true, photoIds: [] });
+
+  assert.deepEqual(store.clearEvent(), { photos: 1, deliveries: 1 });
+  assert.deepEqual(store.listPhotos(), []);
+  assert.deepEqual(store.listDeliveries(), []);
+
+  const reloaded = createStore(filePath);
+  assert.equal(reloaded.getConfig().watchedFolder, '/keep/me');
+  assert.deepEqual(reloaded.listPhotos(), []);
+  assert.deepEqual(reloaded.listDeliveries(), []);
+});
+
 test('a corrupt file is backed up and the store starts fresh', (t) => {
   const filePath = storePath(t);
   fs.writeFileSync(filePath, '{ this is not json', 'utf8');

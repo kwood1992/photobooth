@@ -10,6 +10,8 @@ const {
   isValidEmail,
   normalizeDeliveryInput,
   createDelivery,
+  createHandlers,
+  applyConsentKeywords,
 } = require('../src/main/ipc');
 const { createStore } = require('../src/main/store');
 
@@ -102,6 +104,90 @@ test('createDelivery rejects invalid input before writing anything', (t) => {
   assert.throws(() => createDelivery(store, { ...valid, photoIds: [] }), /at least one/);
   assert.deepEqual(store.listDeliveries(), []);
   assert.equal(store.getPhoto(photo.id).state, 'active');
+});
+
+test('admin handlers list all photos, restore, requeue, delete and flush', async (t) => {
+  const store = createStore(storePath(t));
+  let flushes = 0;
+  const handlers = createHandlers({
+    store,
+    flushOutbox: async () => { flushes += 1; },
+  });
+  const photo = store.addPhoto({ filename: 'a.jpg', path: '/p/a.jpg' });
+  store.setPhotoState(photo.id, 'expired');
+
+  assert.equal(handlers['booth:listAllPhotos']()[0].state, 'expired');
+  assert.equal(handlers['booth:restorePhoto'](null, photo.id).state, 'active');
+
+  const delivery = store.addDelivery({ email: 'a@b', consent: true, photoIds: [photo.id] });
+  store.updateDelivery(delivery.id, {
+    status: 'failed', attemptCount: 2, lastError: 'SMTP down', nextRetryAt: '2026-11-29T00:00:00.000Z',
+  });
+  const requeued = handlers['booth:resendDelivery'](null, delivery.id, { email: ' fixed@example.com ' });
+  assert.equal(requeued.email, 'fixed@example.com');
+  assert.equal(requeued.status, 'queued');
+  assert.equal(requeued.lastError, null);
+  assert.equal(requeued.nextRetryAt, null);
+
+  assert.deepEqual(await handlers['booth:flushOutbox'](), { ok: true });
+  assert.equal(flushes, 1);
+
+  handlers['booth:deleteDelivery'](null, delivery.id);
+  assert.equal(store.getDelivery(delivery.id), null);
+});
+
+test('exportCsv writes a joined CSV and clearEvent exports before wiping', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'photobooth-export-ipc-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const store = createStore(path.join(dir, 'booth.json'));
+  const handlers = createHandlers({ store, userDataDir: dir });
+  const photo = store.addPhoto({
+    filename: 'santa.jpg', path: '/p/santa.jpg', hash: 'abc123',
+    capturedAt: '2026-11-28T10:00:00.000Z',
+  });
+  store.addDelivery({ email: 'family@example.com', consent: true, photoIds: [photo.id] });
+
+  const exported = await handlers['booth:exportCsv']();
+  assert.equal(exported.count, 1);
+  assert.equal(path.dirname(exported.path), path.join(dir, 'exports'));
+  assert.match(path.basename(exported.path), /^consent-export-.+\.csv$/);
+  assert.match(fs.readFileSync(exported.path, 'utf8'), /family@example\.com.*santa\.jpg.*abc123/);
+
+  const cleared = handlers['booth:clearEvent']();
+  assert.equal(fs.existsSync(cleared.path), true);
+  assert.deepEqual(store.listPhotos(), []);
+  assert.deepEqual(store.listDeliveries(), []);
+});
+
+test('consent keywords are written on delivery and sidecar errors are non-fatal', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'photobooth-consent-ipc-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const store = createStore(path.join(dir, 'booth.json'));
+  const photoPath = path.join(dir, 'santa.jpg');
+  fs.writeFileSync(photoPath, 'image bytes');
+  const photo = store.addPhoto({ filename: 'santa.jpg', path: photoPath });
+  const handlers = createHandlers({ store, userDataDir: dir });
+
+  const delivery = handlers['booth:createDelivery'](null, {
+    email: 'family@example.com', consent: true, photoIds: [photo.id],
+  });
+  assert.equal(delivery.status, 'queued');
+  assert.match(fs.readFileSync(`${photoPath}.xmp`, 'utf8'), /Consent=Yes/);
+
+  const written = [];
+  store.setConfig({ consent: { writeKeyword: false } });
+  applyConsentKeywords(store, delivery, { writer: (file, consent) => written.push([file, consent]) });
+  assert.deepEqual(written, []);
+
+  store.setConfig({ consent: { writeKeyword: true } });
+  applyConsentKeywords(store, delivery, { writer: (file, consent) => written.push([file, consent]) });
+  assert.deepEqual(written, [[photoPath, true]]);
+
+  // A failing sidecar write must never fail delivery handling.
+  const logger = { warn() {}, log() {} };
+  assert.doesNotThrow(() => applyConsentKeywords(store, delivery, {
+    writer: () => { throw new Error('read-only volume'); }, logger,
+  }));
 });
 
 test('createDelivery rejects photos that are gone or claimed by someone else', (t) => {

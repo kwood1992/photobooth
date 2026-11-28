@@ -53,9 +53,12 @@
       <header class="topbar">
         <div>
           <p class="brand">Santa Photo Booth</p>
-          <h1>Admin settings</h1>
+          <h1>Admin panel</h1>
         </div>
-        <button type="button" id="lock-btn" class="ghost">Lock admin</button>
+        <div class="topbar-actions">
+          <span id="status" class="status" role="status" aria-live="polite"></span>
+          <button type="button" id="lock-btn" class="ghost">Lock admin</button>
+        </div>
       </header>
       <div class="layout">
         <nav class="tabs" aria-label="Settings sections">
@@ -65,6 +68,10 @@
           <button type="button" class="tab" data-tab="email">Email</button>
           <button type="button" class="tab" data-tab="consent">Consent</button>
           <button type="button" class="tab" data-tab="pin">PIN</button>
+          <div class="nav-divider" role="separator"></div>
+          <button type="button" class="tab" data-tab="photos">Photos</button>
+          <button type="button" class="tab" data-tab="outbox">Outbox</button>
+          <button type="button" class="tab" data-tab="export">Export</button>
         </nav>
         <div id="main-settings" class="settings-mount">
           <div id="settings-block" class="settings-block">
@@ -209,9 +216,64 @@
             </section>
           </div>
         </div>
+
+        <section id="photos-panel" class="settings-mount manage-panel" data-view-panel="photos" hidden>
+          <div class="manage-head">
+            <div>
+              <h2>Photos</h2>
+              <p class="hint">Restore photos that were claimed or expired back to the gallery.</p>
+            </div>
+            <button type="button" id="photos-refresh" class="secondary">Refresh</button>
+          </div>
+          <div class="field filter-row">
+            <label for="photo-state-filter">Show state</label>
+            <select id="photo-state-filter">
+              <option value="all">All</option>
+              <option value="active">Active</option>
+              <option value="claimed">Claimed</option>
+              <option value="expired">Expired</option>
+            </select>
+          </div>
+          <div id="photo-list" class="record-list"></div>
+        </section>
+
+        <section id="outbox-panel" class="settings-mount manage-panel" data-view-panel="outbox" hidden>
+          <div class="manage-head">
+            <div>
+              <h2>Outbox</h2>
+              <p class="hint">Queued, sending, sent and failed deliveries.</p>
+            </div>
+            <div class="button-row">
+              <button type="button" id="outbox-refresh" class="secondary">Refresh</button>
+              <button type="button" id="flush-btn" class="primary">Flush now</button>
+            </div>
+          </div>
+          <div class="table-scroll">
+            <table class="record-table">
+              <thead>
+                <tr>
+                  <th>Email</th><th>Status</th><th>Attempts</th>
+                  <th>Sent at</th><th>Last error</th><th>Actions</th>
+                </tr>
+              </thead>
+              <tbody id="outbox-rows"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <section id="export-panel" class="settings-mount manage-panel" data-view-panel="export" hidden>
+          <h2>Export &amp; clear</h2>
+          <p class="hint">The CSV joins each delivery with its photos and records consent.</p>
+          <div class="button-row">
+            <button type="button" id="export-btn" class="primary">Export consent CSV</button>
+            <button type="button" id="clear-event-btn" class="danger">Clear event</button>
+          </div>
+          <p id="export-result" class="export-result" hidden></p>
+          <p class="hint">Clear event exports the CSV first, then permanently removes all photos and deliveries.</p>
+        </section>
       </div>
-      <footer class="savebar">
-        <span id="status" class="status" role="status" aria-live="polite"></span>
+      <footer id="savebar" class="savebar">
+        <span class="hint">Settings are saved together.</span>
         <button type="button" id="save-btn" class="primary">Save changes</button>
       </footer>
     </div>

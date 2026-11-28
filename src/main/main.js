@@ -275,8 +275,12 @@ if (!app.requestSingleInstanceLock()) {
       store = createStore(path.join(app.getPath('userData'), 'booth.json'));
       registerIpc({
         store,
+        userDataDir: app.getPath('userData'),
         onSetupComplete: finishSetup,
         onConfigChanged: handleConfigChanged,
+        // The outbox only exists once the kiosk has started; flushing before
+        // then is a harmless no-op.
+        flushOutbox: () => (outbox ? outbox.flush() : Promise.resolve()),
       });
       registerPhotoProtocol();
       registerAdminShortcut();

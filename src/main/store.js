@@ -202,6 +202,33 @@ class Store {
     return this._copy(delivery);
   }
 
+  // Admin event management. These are additive: existing reads/writes above
+  // keep their original behaviour.
+  deleteDelivery(id) {
+    const index = this.data.deliveries.findIndex((item) => item.id === id);
+    if (index === -1) throw new Error(`Delivery not found: ${id}`);
+    const [removed] = this.data.deliveries.splice(index, 1);
+    this.save();
+    return this._copy(removed);
+  }
+
+  deletePhoto(id) {
+    const index = this.data.photos.findIndex((item) => item.id === id);
+    if (index === -1) throw new Error(`Photo not found: ${id}`);
+    const [removed] = this.data.photos.splice(index, 1);
+    this.save();
+    return this._copy(removed);
+  }
+
+  // Used by "clear event": everything goes except the operator's settings.
+  clearEvent() {
+    const removed = { photos: this.data.photos.length, deliveries: this.data.deliveries.length };
+    this.data.photos = [];
+    this.data.deliveries = [];
+    this.save();
+    return removed;
+  }
+
   listPhotos(filter) {
     return this.data.photos.filter((photo) => matches(photo, filter)).map((photo) => this._copy(photo));
   }

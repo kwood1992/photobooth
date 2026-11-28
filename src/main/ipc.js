@@ -1,6 +1,8 @@
 'use strict';
 
-const { ipcMain } = require('electron');
+const fs = require('node:fs');
+const path = require('node:path');
+const { app, ipcMain } = require('electron');
 const {
   applyConfigPatch,
   getEffectiveConfig,
@@ -10,6 +12,8 @@ const {
   writeConfig,
 } = require('./config');
 const { sendTestEmail } = require('./email');
+const { writeConsentKeyword } = require('./metadata');
+const { buildConsentCsv } = require('./export');
 
 let registered = false;
 
@@ -83,61 +87,149 @@ function createDelivery(store, payload) {
   return { ...delivery, photoIds: [...delivery.photoIds] };
 }
 
-function registerIpc({
+// Consent metadata is a side effect of delivery, never a reason to fail one:
+// a read-only watched folder or a malformed third-party sidecar is logged.
+function applyConsentKeywords(store, delivery, { writer = writeConsentKeyword, logger = console } = {}) {
+  const config = getEffectiveConfig(store).consent || {};
+  if (config.writeKeyword !== true) return;
+  for (const photoId of delivery.photoIds) {
+    const photo = store.getPhoto(photoId);
+    if (!photo) continue;
+    try {
+      writer(photo.path, delivery.consent);
+    } catch (err) {
+      const log = logger && (logger.warn || logger.log);
+      const message = (err && err.message) || String(err);
+      if (typeof log === 'function') {
+        log.call(logger, `[ipc] Could not write consent keyword for ${photo.path}: ${message}`);
+      }
+    }
+  }
+}
+
+// `count` is the number of exported data rows (delivery × photo, with one row
+// for a delivery that has no photos left).
+function exportConsentCsv(store, userDataDir, { now = () => new Date(), fsModule = fs } = {}) {
+  const deliveries = store.listDeliveries();
+  const photos = new Map(store.listPhotos().map((photo) => [photo.id, photo]));
+  const csv = buildConsentCsv(deliveries, photos);
+  const stamp = now().toISOString().replace(/[:.]/g, '-');
+  const directory = path.join(userDataDir, 'exports');
+  const filePath = path.join(directory, `consent-export-${stamp}.csv`);
+  fsModule.mkdirSync(directory, { recursive: true });
+  fsModule.writeFileSync(filePath, csv, 'utf8');
+  const count = deliveries.reduce((total, delivery) => (
+    total + Math.max(1, Array.isArray(delivery.photoIds) ? delivery.photoIds.length : 0)
+  ), 0);
+  return { path: filePath, count };
+}
+
+function resendDelivery(store, id, payload = {}) {
+  if (payload && typeof payload.email === 'string' && payload.email.trim()) {
+    store.updateDelivery(id, { email: payload.email.trim() });
+  }
+  return store.updateDelivery(id, { status: 'queued', lastError: null, nextRetryAt: null });
+}
+
+function resolveUserDataDir(userDataDir) {
+  if (typeof userDataDir === 'string' && userDataDir.trim()) return userDataDir;
+  if (app && typeof app.getPath === 'function') return app.getPath('userData');
+  throw new Error('userData directory is unavailable');
+}
+
+// Handler bodies live here so they can be exercised with a fake store under
+// node:test; registerIpc only binds them to Electron's ipcMain.
+function createHandlers({
   store,
   onSetupComplete = () => true,
   onConfigChanged = () => {},
+  flushOutbox = async () => {},
+  userDataDir,
 } = {}) {
+  async function exportCsv() {
+    return exportConsentCsv(store, resolveUserDataDir(userDataDir));
+  }
+
+  return {
+    'booth:ping': () => 'pong',
+    'booth:listPhotos': () => newestFirst(store.listActivePhotos()),
+    'booth:listAllPhotos': () => store.listPhotos(),
+    'booth:restorePhoto': (_event, id) => store.setPhotoState(id, 'active'),
+    'booth:createDelivery': (_event, payload) => {
+      const delivery = createDelivery(store, payload);
+      applyConsentKeywords(store, delivery);
+      return delivery;
+    },
+    'booth:listDeliveries': () => store.listDeliveries(),
+    'booth:flushOutbox': async () => {
+      await flushOutbox();
+      return { ok: true };
+    },
+    'booth:resendDelivery': (_event, id, payload) => resendDelivery(store, id, payload),
+    'booth:deleteDelivery': (_event, id) => store.deleteDelivery(id),
+    'booth:exportCsv': exportCsv,
+    'booth:clearEvent': () => {
+      const exported = exportConsentCsv(store, resolveUserDataDir(userDataDir));
+      store.clearEvent();
+      return { path: exported.path };
+    },
+
+    'booth:getConfig': () => getEffectiveConfig(store),
+
+    'booth:setConfig': (_event, patch) => {
+      const previous = getEffectiveConfig(store);
+      const next = applyConfigPatch(store, patch);
+      onConfigChanged(next, previous);
+      return next;
+    },
+
+    'booth:setPin': (_event, pin) => {
+      // writeConfig keeps other kiosk keys; only hash + salt are stored.
+      const previous = getEffectiveConfig(store);
+      const next = writeConfig(store, { kiosk: hashPin(pin) });
+      onConfigChanged(next, previous);
+      return isConfigured(next);
+    },
+
+    'booth:verifyPin': (_event, pin) => verifyPin(pin, getEffectiveConfig(store)),
+    'booth:isConfigured': () => isConfigured(getEffectiveConfig(store)),
+
+    // Admin settings screen: verify the current transport without queuing mail.
+    // Rejecting an Error keeps the message intact across IPC for the renderer.
+    'booth:sendTestEmail': async (_event, payload) => {
+      const to = payload && typeof payload === 'object' ? payload.to : payload;
+      try {
+        await sendTestEmail(getEffectiveConfig(store), to);
+        return { ok: true };
+      } catch (err) {
+        throw new Error((err && err.message) || String(err));
+      }
+    },
+
+    // The admin renderer calls this once the first-run setup is complete. Main
+    // re-reads config and brings up the kiosk only when a PIN is actually set.
+    'booth:setupComplete': () => {
+      if (!isConfigured(getEffectiveConfig(store))) return false;
+      return onSetupComplete(getEffectiveConfig(store)) !== false;
+    },
+  };
+}
+
+function registerIpc(options = {}) {
   if (registered) return;
   registered = true;
-
-  ipcMain.handle('booth:ping', () => 'pong');
-  ipcMain.handle('booth:listPhotos', () => newestFirst(store.listActivePhotos()));
-  ipcMain.handle('booth:createDelivery', (_event, payload) => createDelivery(store, payload));
-  ipcMain.handle('booth:listDeliveries', () => store.listDeliveries());
-
-  ipcMain.handle('booth:getConfig', () => getEffectiveConfig(store));
-
-  ipcMain.handle('booth:setConfig', (_event, patch) => {
-    const previous = getEffectiveConfig(store);
-    const next = applyConfigPatch(store, patch);
-    onConfigChanged(next, previous);
-    return next;
-  });
-
-  ipcMain.handle('booth:setPin', (_event, pin) => {
-    // writeConfig keeps other kiosk keys; only hash + salt are stored.
-    const previous = getEffectiveConfig(store);
-    const next = writeConfig(store, { kiosk: hashPin(pin) });
-    onConfigChanged(next, previous);
-    return isConfigured(next);
-  });
-
-  ipcMain.handle('booth:verifyPin', (_event, pin) => verifyPin(pin, getEffectiveConfig(store)));
-  ipcMain.handle('booth:isConfigured', () => isConfigured(getEffectiveConfig(store)));
-
-  // Admin settings screen: verify the current transport without queuing mail.
-  // Rejecting an Error keeps the message intact across IPC for the renderer.
-  ipcMain.handle('booth:sendTestEmail', async (_event, payload) => {
-    const to = payload && typeof payload === 'object' ? payload.to : payload;
-    try {
-      await sendTestEmail(getEffectiveConfig(store), to);
-      return { ok: true };
-    } catch (err) {
-      throw new Error((err && err.message) || String(err));
-    }
-  });
-
-  // The admin renderer calls this once the first-run setup is complete. Main
-  // re-reads config and brings up the kiosk only when a PIN is actually set.
-  ipcMain.handle('booth:setupComplete', () => {
-    if (!isConfigured(getEffectiveConfig(store))) return false;
-    return onSetupComplete(getEffectiveConfig(store)) !== false;
-  });
+  const handlers = createHandlers(options);
+  for (const [channel, handler] of Object.entries(handlers)) {
+    ipcMain.handle(channel, handler);
+  }
 }
 
 module.exports = {
   registerIpc,
+  createHandlers,
+  applyConsentKeywords,
+  exportConsentCsv,
+  resendDelivery,
   newestFirst,
   isValidEmail,
   normalizeDeliveryInput,
