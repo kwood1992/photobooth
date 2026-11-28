@@ -3,8 +3,9 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
-const { app, BrowserWindow, net, protocol } = require('electron');
+const { app, BrowserWindow, globalShortcut, net, protocol } = require('electron');
 const { createStore } = require('./store');
+const { getEffectiveConfig, isConfigured } = require('./config');
 const { registerIpc } = require('./ipc');
 const { createWatcher, resolveWatchedFolder } = require('./watcher');
 const { createKioskWindow, createAdminWindow } = require('./windows');
@@ -23,20 +24,78 @@ let store = null;
 let kioskWindow = null;
 let adminWindow = null;
 let watcher = null;
+let kioskStarted = false;
+let registeredShortcut = null;
+
+function focusWindow(window) {
+  if (!window || window.isDestroyed()) return;
+  if (window.isMinimized()) window.restore();
+  window.focus();
+}
 
 function focusKiosk() {
+  focusWindow(kioskWindow);
+}
+
+function openAdmin() {
+  if (adminWindow && !adminWindow.isDestroyed()) {
+    focusWindow(adminWindow);
+    return;
+  }
+  adminWindow = createAdminWindow();
+  adminWindow.on('closed', () => { adminWindow = null; });
+}
+
+// On a fresh install the kiosk is not created at all; the admin setup screen
+// owns the first-run flow and tells us when it is safe to start.
+function startKiosk() {
   if (kioskWindow && !kioskWindow.isDestroyed()) {
-    if (kioskWindow.isMinimized()) kioskWindow.restore();
-    kioskWindow.focus();
+    focusKiosk();
+    return;
+  }
+  kioskStarted = true;
+  kioskWindow = createKioskWindow();
+  kioskWindow.on('closed', () => { kioskWindow = null; });
+  startWatcher();
+  focusKiosk();
+}
+
+function configured() {
+  return Boolean(store && isConfigured(getEffectiveConfig(store)));
+}
+
+function registerAdminShortcut() {
+  const shortcut = getEffectiveConfig(store).kiosk.adminShortcut || 'Alt+Command+A';
+  if (registeredShortcut === shortcut && globalShortcut.isRegistered(shortcut)) return;
+  if (registeredShortcut) {
+    try {
+      globalShortcut.unregister(registeredShortcut);
+    } catch (err) {
+      console.warn(`[photobooth] Could not unregister ${registeredShortcut}: ${err.message}`);
+    }
+  }
+  registeredShortcut = null;
+  try {
+    if (globalShortcut.isRegistered(shortcut)) globalShortcut.unregister(shortcut);
+    if (globalShortcut.register(shortcut, openAdmin)) {
+      registeredShortcut = shortcut;
+    } else {
+      console.warn(`[photobooth] Could not register admin shortcut: ${shortcut}`);
+    }
+  } catch (err) {
+    console.warn(`[photobooth] Could not register admin shortcut ${shortcut}: ${err.message}`);
   }
 }
 
-function openWindows() {
-  kioskWindow = createKioskWindow();
-  adminWindow = createAdminWindow();
+function handleConfigChanged(next, previous) {
+  if (next.kiosk.adminShortcut !== previous.kiosk.adminShortcut) registerAdminShortcut();
+  if (next.watchedFolder !== previous.watchedFolder && kioskStarted) restartWatcher();
+}
 
-  kioskWindow.on('closed', () => { kioskWindow = null; });
-  adminWindow.on('closed', () => { adminWindow = null; });
+function finishSetup() {
+  if (!store || !isConfigured(getEffectiveConfig(store))) return false;
+  startKiosk();
+  return true;
 }
 
 // Maps photobooth://photo/<id> to the file recorded in the store. The id is
@@ -60,6 +119,7 @@ function registerPhotoProtocol() {
 }
 
 function startWatcher() {
+  if (watcher) return;
   const folder = resolveWatchedFolder(store);
   watcher = createWatcher({
     folder,
@@ -74,18 +134,37 @@ function startWatcher() {
   console.log(`[photobooth] Watching ${folder}`);
 }
 
+function restartWatcher() {
+  const current = watcher;
+  watcher = null;
+  if (current) {
+    Promise.resolve(current.stop()).catch((err) => {
+      console.warn(`[photobooth] Could not stop watcher: ${err.message}`);
+    });
+  }
+  startWatcher();
+}
+
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
-  app.on('second-instance', focusKiosk);
+  app.on('second-instance', () => {
+    focusKiosk();
+    if (!kioskWindow) openAdmin();
+  });
 
   app.whenReady().then(() => {
     try {
       store = createStore(path.join(app.getPath('userData'), 'booth.json'));
-      registerIpc({ store });
+      registerIpc({
+        store,
+        onSetupComplete: finishSetup,
+        onConfigChanged: handleConfigChanged,
+      });
       registerPhotoProtocol();
-      openWindows();
-      startWatcher();
+      registerAdminShortcut();
+      openAdmin();
+      if (configured()) startKiosk();
     } catch (err) {
       console.error('[photobooth] Failed to start:', err);
       app.quit();
@@ -94,7 +173,12 @@ if (!app.requestSingleInstanceLock()) {
 
   app.on('activate', () => {
     // macOS: recreate windows when the dock icon is clicked.
-    if (BrowserWindow.getAllWindows().length === 0) openWindows();
+    if (!configured()) {
+      openAdmin();
+      return;
+    }
+    if (!kioskWindow) startKiosk();
+    openAdmin();
   });
 }
 
@@ -103,6 +187,13 @@ app.on('before-quit', () => {
   watcher = null;
 });
 
+app.on('will-quit', () => {
+  globalShortcut.unregisterAll();
+  registeredShortcut = null;
+});
+
 app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin') app.quit();
+  // Keep the process alive during first-run setup so the shortcut and setup
+  // window can be reopened before a PIN exists.
+  if (process.platform !== 'darwin' && configured()) app.quit();
 });

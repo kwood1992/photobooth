@@ -8,7 +8,212 @@
     <script src="admin.js" defer></script>
   </head>
   <body>
-    <h1>Photobooth Admin</h1>
-    <p>Administration controls will appear here.</p>
+    <div id="unlock-view" class="gate" hidden>
+      <form id="unlock-form" class="gate-card">
+        <p class="brand">Santa Photo Booth</p>
+        <h1>Admin panel</h1>
+        <p class="muted">Enter the admin PIN to change settings.</p>
+        <div class="field">
+          <label for="unlock-pin">Admin PIN</label>
+          <input id="unlock-pin" type="password" inputmode="numeric" autocomplete="current-password" required />
+        </div>
+        <p id="unlock-error" class="error" role="alert" hidden></p>
+        <div class="actions">
+          <button type="submit" class="primary">Unlock</button>
+          <button type="button" id="unlock-cancel" class="ghost">Cancel</button>
+        </div>
+      </form>
+    </div>
+
+    <div id="setup-view" class="gate gate-wide" hidden>
+      <form id="setup-form" class="gate-card">
+        <p class="brand">Santa Photo Booth</p>
+        <h1>First-time setup</h1>
+        <p class="muted">Choose an admin PIN and check the settings below. The kiosk starts once setup is finished.</p>
+        <div class="field-grid">
+          <div class="field">
+            <label for="setup-pin">Admin PIN <span class="hint-inline">(4+ characters)</span></label>
+            <input id="setup-pin" type="password" inputmode="numeric" autocomplete="new-password" minlength="4" required />
+          </div>
+          <div class="field">
+            <label for="setup-confirm">Confirm PIN</label>
+            <input id="setup-confirm" type="password" inputmode="numeric" autocomplete="new-password" minlength="4" required />
+          </div>
+        </div>
+        <p id="setup-error" class="error" role="alert" hidden></p>
+        <h2>Settings</h2>
+        <div id="setup-settings" class="settings-mount"></div>
+        <div class="actions">
+          <button type="submit" class="primary">Finish setup &amp; start kiosk</button>
+        </div>
+      </form>
+    </div>
+
+    <div id="main-view" class="shell" hidden>
+      <header class="topbar">
+        <div>
+          <p class="brand">Santa Photo Booth</p>
+          <h1>Admin settings</h1>
+        </div>
+        <button type="button" id="lock-btn" class="ghost">Lock admin</button>
+      </header>
+      <div class="layout">
+        <nav class="tabs" aria-label="Settings sections">
+          <button type="button" class="tab is-active" data-tab="general">General</button>
+          <button type="button" class="tab" data-tab="gallery">Gallery</button>
+          <button type="button" class="tab" data-tab="delivery">Delivery</button>
+          <button type="button" class="tab" data-tab="email">Email</button>
+          <button type="button" class="tab" data-tab="consent">Consent</button>
+          <button type="button" class="tab" data-tab="pin">PIN</button>
+        </nav>
+        <div id="main-settings" class="settings-mount">
+          <div id="settings-block" class="settings-block">
+            <section class="panel" data-panel="general">
+              <h2>General</h2>
+              <div class="field">
+                <label for="watched-folder">Watched folder</label>
+                <input id="watched-folder" data-path="watchedFolder" type="text" placeholder="/path/to/Photobooth" />
+                <p class="hint">New images in this folder are added to the kiosk gallery.</p>
+              </div>
+              <div class="field">
+                <label for="display">Display</label>
+                <input id="display" data-path="display" type="text" placeholder="primary" />
+                <p class="hint">Display identifier used by the kiosk. Default: <code>primary</code>.</p>
+              </div>
+            </section>
+
+            <section class="panel" data-panel="gallery" hidden>
+              <h2>Gallery</h2>
+              <div class="field">
+                <label for="timeout-minutes">Photo timeout (minutes)</label>
+                <input id="timeout-minutes" data-path="gallery.timeoutMinutes" type="number" min="0.1" step="1" />
+                <p class="hint">How long a photo stays in the gallery before expiring.</p>
+              </div>
+            </section>
+
+            <section class="panel" data-panel="delivery" hidden>
+              <h2>Delivery</h2>
+              <div class="field-grid">
+                <div class="field">
+                  <label for="resize-long-edge">Resize long edge (px)</label>
+                  <input id="resize-long-edge" data-path="delivery.resizeLongEdge" type="number" min="1" step="1" />
+                </div>
+                <div class="field">
+                  <label for="jpeg-quality">JPEG quality (1–100)</label>
+                  <input id="jpeg-quality" data-path="delivery.jpegQuality" type="number" min="1" max="100" step="1" />
+                </div>
+                <div class="field">
+                  <label for="zip-threshold">ZIP threshold (MB)</label>
+                  <input id="zip-threshold" data-path="delivery.zipThresholdBytes" data-megabytes="true" type="number" min="0" step="0.1" />
+                  <p class="hint">Larger deliveries are sent as a ZIP file.</p>
+                </div>
+              </div>
+            </section>
+
+            <section class="panel" data-panel="email" hidden>
+              <h2>Email</h2>
+              <div class="field-grid">
+                <div class="field">
+                  <label for="email-provider">Provider</label>
+                  <select id="email-provider" data-path="email.provider">
+                    <option value="smtp">SMTP</option>
+                    <option value="gmail">Gmail</option>
+                    <option value="ses">Amazon SES</option>
+                    <option value="mailgun">Mailgun</option>
+                    <option value="sendgrid">SendGrid</option>
+                    <option value="o365">Office 365</option>
+                    <option value="workspace">Google Workspace</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="smtp-host">SMTP host</label>
+                  <input id="smtp-host" data-path="email.smtp.host" type="text" />
+                </div>
+                <div class="field">
+                  <label for="smtp-port">SMTP port</label>
+                  <input id="smtp-port" data-path="email.smtp.port" type="number" min="1" max="65535" step="1" />
+                </div>
+                <div class="field checkbox-field">
+                  <label for="smtp-secure">
+                    <input id="smtp-secure" data-path="email.smtp.secure" type="checkbox" />
+                    Use TLS (secure)
+                  </label>
+                </div>
+                <div class="field">
+                  <label for="smtp-user">SMTP user</label>
+                  <input id="smtp-user" data-path="email.smtp.user" type="text" autocomplete="off" />
+                </div>
+                <div class="field">
+                  <label for="smtp-pass">SMTP password</label>
+                  <input id="smtp-pass" data-path="email.smtp.pass" type="password" autocomplete="new-password" />
+                </div>
+                <div class="field">
+                  <label for="from-name">From name</label>
+                  <input id="from-name" data-path="email.smtp.fromName" type="text" />
+                </div>
+                <div class="field">
+                  <label for="from-address">From address</label>
+                  <input id="from-address" data-path="email.smtp.fromAddress" type="email" />
+                </div>
+                <div class="field field-wide">
+                  <label for="email-subject">Subject</label>
+                  <input id="email-subject" data-path="email.subject" type="text" />
+                </div>
+                <div class="field field-wide">
+                  <label for="email-body">Body template</label>
+                  <textarea id="email-body" data-path="email.bodyTemplate" rows="5"></textarea>
+                </div>
+              </div>
+            </section>
+
+            <section class="panel" data-panel="consent" hidden>
+              <h2>Consent</h2>
+              <div class="field checkbox-field">
+                <label for="consent-enabled">
+                  <input id="consent-enabled" data-path="consent.enabled" type="checkbox" />
+                  Ask for photo-use consent
+                </label>
+              </div>
+              <div class="field field-wide">
+                <label for="consent-wording">Consent wording</label>
+                <textarea id="consent-wording" data-path="consent.wording" rows="4"></textarea>
+              </div>
+              <div class="field checkbox-field">
+                <label for="consent-keyword">
+                  <input id="consent-keyword" data-path="consent.writeKeyword" type="checkbox" />
+                  Write keyword to photo when consent is given
+                </label>
+              </div>
+            </section>
+
+            <section class="panel" data-panel="pin" hidden>
+              <h2>Change admin PIN</h2>
+              <div class="field-grid">
+                <div class="field">
+                  <label for="pin-old">Current PIN</label>
+                  <input id="pin-old" type="password" autocomplete="current-password" />
+                </div>
+                <div class="field">
+                  <label for="pin-new">New PIN <span class="hint-inline">(4+ characters)</span></label>
+                  <input id="pin-new" type="password" autocomplete="new-password" minlength="4" />
+                </div>
+                <div class="field">
+                  <label for="pin-confirm">Confirm new PIN</label>
+                  <input id="pin-confirm" type="password" autocomplete="new-password" minlength="4" />
+                </div>
+              </div>
+              <div class="actions">
+                <button type="button" id="change-pin-btn" class="secondary">Change PIN</button>
+              </div>
+              <p class="hint">The PIN is stored as a salted hash, never in plain text.</p>
+            </section>
+          </div>
+        </div>
+      </div>
+      <footer class="savebar">
+        <span id="status" class="status" role="status" aria-live="polite"></span>
+        <button type="button" id="save-btn" class="primary">Save changes</button>
+      </footer>
+    </div>
   </body>
 </html>
