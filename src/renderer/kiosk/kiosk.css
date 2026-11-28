@@ -10,23 +10,47 @@ html, body {
 }
 
 .gallery {
-  display: flex;
-  flex-wrap: wrap;
-  align-content: center;
-  justify-content: center;
-  gap: 16px;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  align-content: start;
+  gap: 20px;
   height: 100%;
+  overflow-y: auto;
   padding: 24px;
 }
 
 .empty {
+  grid-column: 1 / -1;
+  margin: 0;
+  padding-top: 15vh;
+  text-align: center;
   font-size: 2rem;
   color: #9aa5b5;
 }
 
+.empty[hidden] { display: none; }
+
+.photo-card {
+  margin: 0;
+  padding: 8px;
+  background: #1a2133;
+  border-radius: 12px;
+}
+
 .photo {
-  width: 320px;
-  height: 240px;
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 3;
   object-fit: cover;
+  background: #0b0f18;
   border-radius: 8px;
+}
+
+.photo-card figcaption {
+  padding: 8px 4px 4px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.85rem;
+  color: #c6cede;
 }

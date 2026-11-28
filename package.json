@@ -10,5 +10,9 @@
   },
   "devDependencies": {
     "electron": "^45.5.0"
+  },
+  "dependencies": {
+    "chokidar": "^6.0.0",
+    "exifr": "^7.1.3"
   }
 }
