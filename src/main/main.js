@@ -3,12 +3,18 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
-const { app, BrowserWindow, globalShortcut, net, protocol } = require('electron');
+const { app, BrowserWindow, globalShortcut, net, protocol, screen } = require('electron');
 const { createStore } = require('./store');
 const { getEffectiveConfig, isConfigured } = require('./config');
 const { registerIpc } = require('./ipc');
 const { createWatcher, resolveWatchedFolder } = require('./watcher');
 const { createKioskWindow, createAdminWindow } = require('./windows');
+const {
+  hideDockAndMenuBar,
+  setAutoLaunch,
+  startKeepAwake,
+  stopKeepAwake,
+} = require('./platform');
 
 // Must be called before app.whenReady(). A privileged, standard scheme lets
 // the sandboxed renderer use <img src="photobooth://photo/<id>"> while still
@@ -26,6 +32,32 @@ let adminWindow = null;
 let watcher = null;
 let kioskStarted = false;
 let registeredShortcut = null;
+
+// Soft kiosk: intercept exit-style shortcuts only in the kiosk window. The
+// admin window (and its ⌥⌘A shortcut) stays fully functional. OS-level key
+// combinations such as macOS ⌘Tab may still be claimed by the window manager;
+// native kiosk mode and a hidden Dock are the first line of defence there.
+const KIOSK_BLOCKED_KEYS = new Set(['q', 'w', 'tab', 'keyq', 'keyw']);
+
+function blockKioskShortcuts(window) {
+  window.webContents.on('before-input-event', (event, input) => {
+    if (!input.meta && !input.control) return;
+    const key = String(input.key || '').toLowerCase();
+    const code = String(input.code || '').toLowerCase();
+    if (KIOSK_BLOCKED_KEYS.has(key) || KIOSK_BLOCKED_KEYS.has(code)) event.preventDefault();
+  });
+}
+
+// `display` is stored as a string (display.id is numeric on every platform).
+// Unknown ids fall back to the primary display.
+function resolveKioskDisplay(config) {
+  const target = config && config.display;
+  if (target && target !== 'primary') {
+    const match = screen.getAllDisplays().find((display) => String(display.id) === String(target));
+    if (match) return match;
+  }
+  return screen.getPrimaryDisplay();
+}
 
 function focusWindow(window) {
   if (!window || window.isDestroyed()) return;
@@ -54,8 +86,11 @@ function startKiosk() {
     return;
   }
   kioskStarted = true;
-  kioskWindow = createKioskWindow();
+  kioskWindow = createKioskWindow(resolveKioskDisplay(getEffectiveConfig(store)));
+  blockKioskShortcuts(kioskWindow);
   kioskWindow.on('closed', () => { kioskWindow = null; });
+  hideDockAndMenuBar();
+  startKeepAwake();
   startWatcher();
   focusKiosk();
 }
@@ -89,6 +124,7 @@ function registerAdminShortcut() {
 
 function handleConfigChanged(next, previous) {
   if (next.kiosk.adminShortcut !== previous.kiosk.adminShortcut) registerAdminShortcut();
+  if (next.kiosk.autoLaunch !== previous.kiosk.autoLaunch) setAutoLaunch(next.kiosk.autoLaunch);
   if (next.watchedFolder !== previous.watchedFolder && kioskStarted) restartWatcher();
 }
 
@@ -163,6 +199,7 @@ if (!app.requestSingleInstanceLock()) {
       });
       registerPhotoProtocol();
       registerAdminShortcut();
+      setAutoLaunch(getEffectiveConfig(store).kiosk.autoLaunch);
       openAdmin();
       if (configured()) startKiosk();
     } catch (err) {
@@ -190,6 +227,7 @@ app.on('before-quit', () => {
 app.on('will-quit', () => {
   globalShortcut.unregisterAll();
   registeredShortcut = null;
+  stopKeepAwake();
 });
 
 app.on('window-all-closed', () => {

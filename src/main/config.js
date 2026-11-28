@@ -40,6 +40,7 @@ const DEFAULT_CONFIG = {
     pinHash: '',
     pinSalt: '',
     adminShortcut: 'Alt+Command+A',
+    autoLaunch: false,
   },
 };
 
@@ -147,6 +148,7 @@ const PATCH_VALIDATORS = {
   'consent.wording': (value) => asString(value, 'consent.wording'),
   'consent.writeKeyword': (value) => asBoolean(value, 'consent.writeKeyword'),
   'kiosk.adminShortcut': (value) => asString(value, 'kiosk.adminShortcut'),
+  'kiosk.autoLaunch': (value) => asBoolean(value, 'kiosk.autoLaunch'),
 };
 
 function normalizeConfigPatch(patch) {

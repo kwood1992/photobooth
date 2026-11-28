@@ -43,7 +43,7 @@ test('DEFAULT_CONFIG has the expected shape', () => {
       wording: 'I give permission to use these photos on social media and for marketing (on behalf of myself and any minors in the photo).',
       writeKeyword: true,
     },
-    kiosk: { pinHash: '', pinSalt: '', adminShortcut: 'Alt+Command+A' },
+    kiosk: { pinHash: '', pinSalt: '', adminShortcut: 'Alt+Command+A', autoLaunch: false },
   });
 });
 
