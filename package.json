@@ -1,6 +1,6 @@
 {
   "name": "photobooth",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "productName": "Santa Photo Booth",
   "desktopName": "Santa Photo Booth",
@@ -28,8 +28,8 @@
     ],
     "mac": {
       "target": [
-        "dmg",
-        "zip"
+        { "target": "dmg", "arch": ["x64", "arm64"] },
+        { "target": "zip", "arch": ["x64", "arm64"] }
       ],
       "icon": "build/icon.png",
       "hardenedRuntime": true,
