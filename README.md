@@ -18,8 +18,8 @@ publishing is disabled; the release workflow uploads artifacts to GitHub Release
 
 Build locally:
 
-- `npm run dist` — distributables for the current host (macOS `.dmg`/`.zip`, Windows NSIS `.exe`,
-  Linux `.AppImage`/`.deb`)
+- `npm run dist` — distributables for the current host (macOS `.dmg`/`.zip`, Windows NSIS installer
+  **and** a standalone portable `.exe` that needs no installation, Linux `.AppImage`/`.deb`)
 - `npm run dist:mac`, `npm run dist:win`, `npm run dist:linux` — one platform only
 - `npm run dist:dir` — fast unpacked build for a smoke check
 

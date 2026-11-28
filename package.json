@@ -1,6 +1,6 @@
 {
   "name": "photobooth",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "private": true,
   "productName": "Santa Photo Booth",
   "desktopName": "Santa Photo Booth",
@@ -40,9 +40,13 @@
     },
     "win": {
       "target": [
-        "nsis"
+        "nsis",
+        "portable"
       ],
       "icon": "build/icon.png"
+    },
+    "portable": {
+      "artifactName": "Santa Photo Booth-${version}-portable.exe"
     },
     "nsis": {
       "oneClick": false,
