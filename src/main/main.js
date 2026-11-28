@@ -3,10 +3,14 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
-const { app, BrowserWindow, globalShortcut, net, protocol, screen } = require('electron');
+const { randomUUID } = require('node:crypto');
+const { app, BrowserWindow, globalShortcut, net, nativeImage, protocol, screen } = require('electron');
 const { createStore } = require('./store');
 const { getEffectiveConfig, isConfigured } = require('./config');
 const { registerIpc } = require('./ipc');
+const { createOutbox } = require('./outbox');
+const { buildAttachments, cleanupAttachments } = require('./packaging');
+const { buildTransport, renderBody, resolveSmtp, sendMessage } = require('./email');
 const { createWatcher, resolveWatchedFolder } = require('./watcher');
 const { createKioskWindow, createAdminWindow } = require('./windows');
 const {
@@ -30,6 +34,7 @@ let store = null;
 let kioskWindow = null;
 let adminWindow = null;
 let watcher = null;
+let outbox = null;
 let kioskStarted = false;
 let registeredShortcut = null;
 
@@ -92,6 +97,7 @@ function startKiosk() {
   hideDockAndMenuBar();
   startKeepAwake();
   startWatcher();
+  startOutbox();
   focusKiosk();
 }
 
@@ -181,6 +187,81 @@ function restartWatcher() {
   startWatcher();
 }
 
+// Electron's built-in nativeImage is the only resizer. The pure modules take
+// this function by injection, so they stay runnable under plain node:test.
+async function resizeImage(filePath, { longEdge, quality } = {}) {
+  const image = nativeImage.createFromPath(filePath);
+  if (image.isEmpty()) throw new Error(`Could not read image: ${filePath}`);
+  const { width: originalWidth, height: originalHeight } = image.getSize();
+  if (!originalWidth || !originalHeight) throw new Error(`Image has no dimensions: ${filePath}`);
+
+  const scale = Math.min(1, longEdge / Math.max(originalWidth, originalHeight));
+  const width = Math.max(1, Math.round(originalWidth * scale));
+  const height = Math.max(1, Math.round(originalHeight * scale));
+  const jpeg = image.resize({ width, height, quality }).toJPEG(quality);
+  const tempPath = path.join(app.getPath('temp'), `photobooth-resized-${randomUUID()}.jpg`);
+  await fs.promises.writeFile(tempPath, jpeg);
+  return { path: tempPath, size: jpeg.length };
+}
+
+// Config is re-read for every delivery so admin SMTP/resize changes take
+// effect without an app restart.
+function createDeliverySender() {
+  return async (delivery) => {
+    const config = getEffectiveConfig(store);
+    const smtp = resolveSmtp(config);
+    if (!smtp.host) throw new Error('SMTP host is not configured');
+
+    const photoPaths = delivery.photoIds
+      .map((id) => store.getPhoto(id))
+      .filter(Boolean)
+      .map((photo) => photo.path);
+    if (photoPaths.length === 0) throw new Error('No photos found for this delivery');
+
+    const resizedPaths = [];
+    let bundle = null;
+    try {
+      bundle = await buildAttachments(photoPaths, config, async (filePath, options) => {
+        const resized = await resizeImage(filePath, options);
+        resizedPaths.push(resized.path);
+        return resized;
+      });
+
+      const fromAddress = smtp.fromAddress || smtp.user;
+      const from = fromAddress
+        ? { name: smtp.fromName || undefined, address: fromAddress }
+        : undefined;
+      const vars = {
+        email: delivery.email,
+        // The kiosk does not capture a guest name, so this token stays empty.
+        name: '',
+        photoCount: photoPaths.length,
+        count: photoPaths.length,
+        date: new Date().toLocaleDateString(),
+      };
+      await sendMessage(buildTransport(config), {
+        from,
+        to: delivery.email,
+        subject: config.email.subject,
+        text: renderBody(config.email.bodyTemplate, vars),
+        attachments: bundle.files.map((file) => ({ filename: file.filename, path: file.path })),
+      });
+    } finally {
+      cleanupAttachments(bundle, { extraPaths: resizedPaths });
+    }
+  };
+}
+
+function startOutbox() {
+  if (outbox) return outbox;
+  outbox = createOutbox({ store, sendDelivery: createDeliverySender(), logger: console });
+  const started = outbox.start();
+  if (started && typeof started.catch === 'function') {
+    started.catch((err) => console.warn(`[photobooth] Outbox flush failed: ${err.message}`));
+  }
+  return outbox;
+}
+
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
@@ -225,6 +306,8 @@ app.on('before-quit', () => {
 });
 
 app.on('will-quit', () => {
+  if (outbox) outbox.stop();
+  outbox = null;
   globalShortcut.unregisterAll();
   registeredShortcut = null;
   stopKeepAwake();

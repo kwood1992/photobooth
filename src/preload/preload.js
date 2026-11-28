@@ -13,6 +13,7 @@ contextBridge.exposeInMainWorld('booth', {
   verifyPin: (pin) => ipcRenderer.invoke('booth:verifyPin', pin),
   isConfigured: () => ipcRenderer.invoke('booth:isConfigured'),
   setupComplete: () => ipcRenderer.invoke('booth:setupComplete'),
+  sendTestEmail: ({ to } = {}) => ipcRenderer.invoke('booth:sendTestEmail', { to }),
   onPhotosAdded: (callback) => {
     if (typeof callback !== 'function') throw new TypeError('callback must be a function');
     const listener = (_event, photo) => callback(photo);

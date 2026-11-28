@@ -9,6 +9,7 @@ const {
   verifyPin,
   writeConfig,
 } = require('./config');
+const { sendTestEmail } = require('./email');
 
 let registered = false;
 
@@ -114,6 +115,18 @@ function registerIpc({
 
   ipcMain.handle('booth:verifyPin', (_event, pin) => verifyPin(pin, getEffectiveConfig(store)));
   ipcMain.handle('booth:isConfigured', () => isConfigured(getEffectiveConfig(store)));
+
+  // Admin settings screen: verify the current transport without queuing mail.
+  // Rejecting an Error keeps the message intact across IPC for the renderer.
+  ipcMain.handle('booth:sendTestEmail', async (_event, payload) => {
+    const to = payload && typeof payload === 'object' ? payload.to : payload;
+    try {
+      await sendTestEmail(getEffectiveConfig(store), to);
+      return { ok: true };
+    } catch (err) {
+      throw new Error((err && err.message) || String(err));
+    }
+  });
 
   // The admin renderer calls this once the first-run setup is complete. Main
   // re-reads config and brings up the kiosk only when a PIN is actually set.
