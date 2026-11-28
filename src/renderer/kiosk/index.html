@@ -5,11 +5,73 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Santa Photo Booth</title>
     <link rel="stylesheet" href="kiosk.css" />
+    <script src="guest-flow.js" defer></script>
     <script src="kiosk.js" defer></script>
   </head>
   <body>
-    <main class="gallery" id="gallery">
-      <p class="empty" id="empty-state">No photos yet</p>
-    </main>
+    <div class="notice" id="notice" role="alert" hidden></div>
+
+    <section class="screen screen--browse" id="screen-browse" aria-labelledby="browse-title">
+      <header class="browse-header">
+        <h1 id="browse-title">Choose your photos</h1>
+      </header>
+      <main class="gallery" id="gallery">
+        <p class="empty" id="empty-state">No photos yet</p>
+      </main>
+      <footer class="selection-bar">
+        <span class="selection-count" id="selection-count" aria-live="polite">0 selected</span>
+        <button class="button button--ghost" id="clear-button" type="button" disabled>Clear</button>
+        <button class="button button--primary" id="send-button" type="button" disabled>Send</button>
+      </footer>
+    </section>
+
+    <section class="screen screen--panel" id="screen-deliver" aria-labelledby="deliver-title" hidden>
+      <form class="panel" id="deliver-form" novalidate>
+        <h1 id="deliver-title">Send photos to yourself</h1>
+        <label class="field-label" for="email-input">Email address</label>
+        <input
+          class="email-input"
+          id="email-input"
+          name="email"
+          type="email"
+          inputmode="email"
+          autocomplete="email"
+          autocapitalize="none"
+          spellcheck="false"
+          placeholder="you@example.com"
+        />
+        <label class="consent" id="consent-row" hidden>
+          <input type="checkbox" id="consent-input" name="consent" />
+          <span id="consent-wording"></span>
+        </label>
+        <p class="form-error" id="form-error" role="alert" hidden></p>
+        <div class="panel-actions">
+          <button class="button button--ghost" id="deliver-back" type="button">Back</button>
+          <button class="button button--primary" id="continue-button" type="submit">Continue</button>
+        </div>
+      </form>
+    </section>
+
+    <section class="screen screen--panel" id="screen-confirm" aria-labelledby="confirm-title" hidden>
+      <form class="panel" id="confirm-form" novalidate>
+        <h1 id="confirm-title">Check the details</h1>
+        <p class="confirm-line">Send <strong id="confirm-count">0 photos</strong> to:</p>
+        <p class="confirm-email" id="confirm-email"></p>
+        <p class="hint">Is that email address correct?</p>
+        <div class="panel-actions">
+          <button class="button button--ghost" id="confirm-back" type="button">Back</button>
+          <button class="button button--primary" id="confirm-button" type="submit">Confirm</button>
+        </div>
+      </form>
+    </section>
+
+    <section class="screen screen--done" id="screen-done" aria-labelledby="done-title" hidden>
+      <div class="panel panel--done">
+        <div class="done-icon" aria-hidden="true">✓</div>
+        <h1 id="done-title">Thanks!</h1>
+        <p>Your photos are queued and will be delivered when internet is available.</p>
+        <button class="button button--primary" id="next-guest-button" type="button">Next guest</button>
+      </div>
+    </section>
   </body>
 </html>

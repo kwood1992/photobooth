@@ -5,6 +5,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('booth', {
   ping: () => ipcRenderer.invoke('booth:ping'),
   listPhotos: () => ipcRenderer.invoke('booth:listPhotos'),
+  createDelivery: (payload) => ipcRenderer.invoke('booth:createDelivery', payload),
   listDeliveries: () => ipcRenderer.invoke('booth:listDeliveries'),
   getConfig: () => ipcRenderer.invoke('booth:getConfig'),
   setConfig: (patch) => ipcRenderer.invoke('booth:setConfig', patch),
