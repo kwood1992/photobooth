@@ -3,8 +3,9 @@
   "version": "0.1.0",
   "private": true,
   "productName": "Santa Photo Booth",
+  "desktopName": "Santa Photo Booth",
   "appId": "com.kaigan.photobooth",
-  "author": "Kaigan",
+  "author": "Kaigan <kwood1992@users.noreply.github.com>",
   "description": "Santa photo booth kiosk with gallery, email delivery, and consent tracking",
   "main": "src/main/main.js",
   "scripts": {
@@ -55,7 +56,9 @@
         "deb"
       ],
       "icon": "build/icon.png",
-      "category": "Utility"
+      "category": "Utility",
+      "maintainer": "Kaigan <kwood1992@users.noreply.github.com>",
+      "syncDesktopName": true
     }
   },
   "devDependencies": {
