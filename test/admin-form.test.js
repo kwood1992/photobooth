@@ -24,6 +24,52 @@ test('integer number inputs use an integer step base', () => {
   }
 });
 
+test('admin has lock and exit controls, kiosk has an admin button', () => {
+  const adminHtml = html;
+  assert.match(adminHtml, /id="lock-btn"/);
+  assert.match(adminHtml, /id="exit-btn"/);
+
+  const kioskHtml = fs.readFileSync(
+    path.join(__dirname, '..', 'src', 'renderer', 'kiosk', 'index.html'),
+    'utf8',
+  );
+  assert.match(kioskHtml, /id="admin-button"/);
+});
+
+test('admin Email panel has Microsoft OAuth sign-in controls', () => {
+  assert.match(html, /value="microsoft"/);
+  assert.match(html, /id="oauth-client-id"/);
+  assert.match(html, /id="oauth-tenant"/);
+  assert.match(html, /id="microsoft-signin-btn"/);
+  assert.match(html, /id="microsoft-signout-btn"/);
+  assert.match(html, /id="microsoft-status"/);
+});
+
+test('admin provider list has Microsoft OAuth but no password-based Microsoft options', () => {
+  assert.ok(!/value="o365"/.test(html));
+  assert.ok(!/value="outlook"/.test(html));
+  assert.match(html, /value="microsoft"/);
+});
+
+test('admin Email panel offers plain text and HTML body formats', () => {
+  const select = /<select id="email-body-format"[^>]*>([\s\S]*?)<\/select>/.exec(html);
+  assert.ok(select, 'body format select exists');
+  assert.match(select[1], /value="text"/);
+  assert.match(select[1], /value="html"/);
+  assert.match(html, /id="email-body"[^>]*data-path="email\.bodyTemplate"/);
+  assert.match(html, /\{\{email\}\}/);
+});
+
+test('Delivery panel exposes configurable retry delays', () => {
+  assert.match(html, /id="retry-delays"[^>]*data-path="outbox\.retryDelaysMinutes"[^>]*data-list="true"/);
+  assert.match(html, /id="rate-limit-fallback"[^>]*data-path="outbox\.rateLimitFallbackMinutes"/);
+});
+
+test('admin Email panel has a send test email button and recipient field', () => {
+  assert.match(html, /id="test-email-to"[^>]*type="email"/);
+  assert.match(html, /id="send-test-btn"[^>]*class="primary"[^>]*>Send test email</);
+});
+
 test('photo timeout accepts integer minutes including 15', () => {
   const timeoutInput = numberInputs.find((input) => input.includes('id="timeout-minutes"'));
   assert.ok(timeoutInput, 'timeout-minutes input exists');

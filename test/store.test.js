@@ -58,6 +58,7 @@ test('photos and deliveries round-trip through disk atomically', (t) => {
   });
 
   assert.equal(delivery.status, 'queued');
+  assert.equal(delivery.kind, 'delivery');
   assert.equal(delivery.attemptCount, 0);
   assert.equal(delivery.sentAt, null);
   assert.equal(fs.existsSync(filePath), true);
@@ -125,6 +126,23 @@ test('a claimed photo can expire on timeout', (t) => {
   const timedOut = store.setPhotoState(photo.id, 'expired');
   assert.equal(timedOut.state, 'expired');
   assert.equal(timedOut.claimedBy, null);
+});
+
+test('test deliveries can be queued without photos', (t) => {
+  const store = createStore(storePath(t));
+  const delivery = store.addDelivery({
+    email: 'owner@example.com',
+    consent: false,
+    photoIds: [],
+    kind: 'test',
+  });
+  assert.equal(delivery.kind, 'test');
+  assert.deepEqual(delivery.photoIds, []);
+  assert.equal(store.getDelivery(delivery.id).status, 'queued');
+  assert.throws(
+    () => store.addDelivery({ email: 'a@b', consent: false, kind: 'bogus' }),
+    /delivery.kind/,
+  );
 });
 
 test('deleteDelivery and deletePhoto remove only the requested record', (t) => {

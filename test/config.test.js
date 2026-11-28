@@ -29,13 +29,17 @@ test('DEFAULT_CONFIG has the expected shape', () => {
     display: 'primary',
     gallery: { timeoutMinutes: 15 },
     delivery: { resizeLongEdge: 2560, jpegQuality: 85, zipThresholdBytes: 18 * 1024 * 1024 },
+    outbox: { retryDelaysMinutes: [5, 10, 15, 30, 60], rateLimitFallbackMinutes: 15 },
     email: {
       provider: 'smtp',
+      region: '',
+      oauth: { clientId: '', tenant: 'common', signedInAs: '' },
       smtp: {
         host: '', port: 587, secure: false, user: '', pass: '',
         fromName: 'Santa Photos', fromAddress: '',
       },
       subject: 'Your Santa photos',
+      bodyFormat: 'text',
       bodyTemplate: 'Here are your photos!',
     },
     consent: {
@@ -70,6 +74,20 @@ test('getEffectiveConfig deep-merges nested defaults without mutating inputs', (
   assert.deepEqual(DEFAULT_CONFIG.email.smtp.host, '');
 });
 
+test('legacy Microsoft provider values migrate to OAuth', (t) => {
+  const store = createStore(storePath(t));
+  store.setConfig({
+    email: { provider: 'outlook', smtp: { host: 'smtp-mail.outlook.com' } },
+  });
+  const config = getEffectiveConfig(store);
+  assert.equal(config.email.provider, 'microsoft');
+  assert.equal(config.email.smtp.host, 'smtp-mail.outlook.com');
+
+  const next = applyConfigPatch(store, { email: { smtp: { port: 587 } } });
+  assert.equal(next.email.provider, 'microsoft');
+  assert.equal(getEffectiveConfig(store).email.provider, 'microsoft');
+});
+
 test('getEffectiveConfig works with a real empty store', (t) => {
   const config = getEffectiveConfig(createStore(storePath(t)));
   assert.deepEqual(config, DEFAULT_CONFIG);
@@ -79,7 +97,8 @@ test('normalizeConfigPatch validates known fields and drops unknown/PIN fields',
   const patch = normalizeConfigPatch({
     gallery: { timeoutMinutes: '20' },
     delivery: { resizeLongEdge: '1920', jpegQuality: 90 },
-    email: { provider: 'gmail', smtp: { port: '465', secure: 'true' } },
+    outbox: { retryDelaysMinutes: '2, 4, 8', rateLimitFallbackMinutes: '20' },
+    email: { provider: 'gmail', bodyFormat: 'html', smtp: { port: '465', secure: 'true' } },
     consent: { enabled: false },
     kiosk: { pinHash: 'attacker-hash', pinSalt: 'attacker-salt' },
     somethingNew: { nested: true },
@@ -88,11 +107,16 @@ test('normalizeConfigPatch validates known fields and drops unknown/PIN fields',
   assert.deepEqual(patch, {
     gallery: { timeoutMinutes: 20 },
     delivery: { resizeLongEdge: 1920, jpegQuality: 90 },
-    email: { provider: 'gmail', smtp: { port: 465, secure: true } },
+    outbox: { retryDelaysMinutes: [2, 4, 8], rateLimitFallbackMinutes: 20 },
+    email: { provider: 'gmail', bodyFormat: 'html', smtp: { port: 465, secure: true } },
     consent: { enabled: false },
   });
   assert.throws(() => normalizeConfigPatch(null), TypeError);
   assert.throws(() => normalizeConfigPatch({ email: { provider: 'carrier-pigeon' } }), TypeError);
+  assert.throws(() => normalizeConfigPatch({ email: { bodyFormat: 'rtf' } }), TypeError);
+  assert.throws(() => normalizeConfigPatch({ outbox: { retryDelaysMinutes: '5, nope' } }), TypeError);
+  assert.throws(() => normalizeConfigPatch({ outbox: { retryDelaysMinutes: [] } }), TypeError);
+  assert.throws(() => normalizeConfigPatch({ outbox: { rateLimitFallbackMinutes: 0 } }), RangeError);
   assert.throws(() => normalizeConfigPatch({ delivery: { jpegQuality: 101 } }), RangeError);
   assert.throws(() => normalizeConfigPatch({ email: { smtp: { port: 70000 } } }), RangeError);
   assert.throws(() => normalizeConfigPatch({ consent: { enabled: 'maybe' } }), TypeError);

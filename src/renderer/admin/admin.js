@@ -9,6 +9,17 @@ const views = {
   main: document.getElementById('main-view'),
 };
 const settingsBlock = document.getElementById('settings-block');
+const providerSelect = document.getElementById('email-provider');
+const providerNote = document.getElementById('provider-note');
+const providerGuide = document.getElementById('provider-guide');
+const microsoftOAuth = document.getElementById('microsoft-oauth');
+const microsoftStatus = document.getElementById('microsoft-status');
+const microsoftSignInButton = document.getElementById('microsoft-signin-btn');
+const microsoftSignOutButton = document.getElementById('microsoft-signout-btn');
+const smtpPasswordField = document.getElementById('smtp-pass').closest('.field');
+const smtpRegionField = document.getElementById('smtp-region-field');
+const testEmailTo = document.getElementById('test-email-to');
+const sendTestButton = document.getElementById('send-test-btn');
 const settingsMounts = {
   setup: document.getElementById('setup-settings'),
   main: document.getElementById('main-settings'),
@@ -78,6 +89,92 @@ function megabytesToInput(bytes) {
   return String(Math.round((value / (1024 * 1024)) * 100) / 100);
 }
 
+function listToInput(value) {
+  return Array.isArray(value) ? value.join(', ') : (value == null ? '' : String(value));
+}
+
+function inputToList(value) {
+  return String(value).split(',').map((item) => item.trim()).filter(Boolean);
+}
+
+function presetForCurrentProvider() {
+  const presets = window.SmtpPresets || { presetFor: () => ({ note: '', host: '', port: 587 }) };
+  return presets.presetFor(providerSelect.value);
+}
+
+function renderProviderGuide() {
+  providerGuide.replaceChildren();
+  const presets = window.SmtpPresets;
+  if (!presets || !presets.guideFor) return;
+  const guide = presets.guideFor(providerSelect.value);
+
+  const details = makeElement('details', 'provider-guide-details');
+  details.appendChild(makeElement('summary', null, `Setup guide: ${guide.title}`));
+
+  const body = makeElement('div', 'provider-guide-body');
+  const list = makeElement('ol');
+  for (const step of guide.steps) list.appendChild(makeElement('li', null, step));
+  body.appendChild(list);
+  body.appendChild(makeElement('p', 'provider-warning', guide.warning));
+  details.appendChild(body);
+  providerGuide.appendChild(details);
+}
+
+async function refreshMicrosoftStatus() {
+  if (!bridge || !window.booth || !window.booth.microsoftStatus) return;
+  try {
+    const status = await bridge().microsoftStatus();
+    if (status.ready) {
+      const storageNote = status.encrypted
+        ? 'Token encrypted with OS keychain.'
+        : 'Keychain unavailable; token stored without OS encryption.';
+      microsoftStatus.textContent = `Signed in as ${status.signedInAs} via ${status.host}. ${storageNote}`;
+      microsoftSignOutButton.hidden = false;
+    } else {
+      microsoftStatus.textContent = 'Not signed in. Enter the app client ID, then sign in with your Microsoft account.';
+      microsoftSignOutButton.hidden = true;
+    }
+  } catch (err) {
+    microsoftStatus.textContent = `Could not read sign-in status: ${err.message}`;
+  }
+}
+
+function applyMicrosoftResult(result) {
+  if (!result) return;
+  document.getElementById('oauth-client-id').value = result.clientId || '';
+  document.getElementById('oauth-tenant').value = result.tenant || 'common';
+  document.getElementById('smtp-host').value = result.host || '';
+  document.getElementById('smtp-port').value = '587';
+  document.getElementById('smtp-secure').checked = false;
+  document.getElementById('smtp-pass').value = '';
+  if (result.signedInAs) {
+    document.getElementById('smtp-user').value = result.signedInAs;
+    document.getElementById('from-address').value = result.signedInAs;
+  }
+}
+
+function updateProviderHelp() {
+  const preset = presetForCurrentProvider();
+  providerNote.textContent = preset.note || '';
+  smtpRegionField.hidden = providerSelect.value !== 'ses';
+  const isMicrosoft = providerSelect.value === 'microsoft';
+  microsoftOAuth.hidden = !isMicrosoft;
+  smtpPasswordField.hidden = isMicrosoft;
+  if (isMicrosoft) refreshMicrosoftStatus();
+  renderProviderGuide();
+}
+
+// Changing provider is an explicit request to use its standard settings, so
+// overwrite the host/port/security fields (but never credentials or "from").
+function applyProviderPreset() {
+  const preset = presetForCurrentProvider();
+  document.getElementById('smtp-host').value = preset.host || '';
+  document.getElementById('smtp-port').value = String(preset.port);
+  document.getElementById('smtp-secure').checked = Boolean(preset.secure);
+  if (providerSelect.value === 'microsoft') document.getElementById('smtp-pass').value = '';
+  updateProviderHelp();
+}
+
 function fillForm(config) {
   for (const input of fieldElements()) {
     const value = getPath(config, input.dataset.path);
@@ -85,10 +182,13 @@ function fillForm(config) {
       input.checked = Boolean(value);
     } else if (input.dataset.megabytes === 'true') {
       input.value = megabytesToInput(value);
+    } else if (input.dataset.list === 'true') {
+      input.value = listToInput(value);
     } else {
       input.value = value == null ? '' : String(value);
     }
   }
+  updateProviderHelp();
 }
 
 function labelFor(input) {
@@ -105,6 +205,13 @@ function validateForm() {
     if (input.min !== '' && value < Number(input.min)) throw new Error(`${name} is too small`);
     if (input.max !== '' && value > Number(input.max)) throw new Error(`${name} is too large`);
   }
+
+  const portInput = settingsBlock.querySelector('#smtp-port');
+  const secureInput = settingsBlock.querySelector('#smtp-secure');
+  if (portInput && secureInput && window.SmtpPresets) {
+    const error = window.SmtpPresets.tlsMismatchError(portInput.value, secureInput.checked);
+    if (error) throw new Error(error);
+  }
 }
 
 function collectConfigPatch() {
@@ -115,6 +222,8 @@ function collectConfigPatch() {
       value = input.checked;
     } else if (input.dataset.megabytes === 'true') {
       value = Math.round(Number(input.value) * 1024 * 1024);
+    } else if (input.dataset.list === 'true') {
+      value = inputToList(input.value);
     } else if (input.type === 'number') {
       value = input.value.trim() === '' ? '' : Number(input.value);
     } else {
@@ -140,6 +249,41 @@ async function saveSettings() {
   } catch (err) {
     setStatus(`Could not save settings: ${err.message}`, 'error');
     return false;
+  }
+}
+
+async function sendTest() {
+  const to = testEmailTo.value.trim();
+  if (!to) {
+    setStatus('Enter a recipient email address to test.', 'error');
+    testEmailTo.focus();
+    return;
+  }
+  if (!testEmailTo.checkValidity()) {
+    setStatus('Enter a valid recipient email address.', 'error');
+    testEmailTo.focus();
+    return;
+  }
+  if (!window.confirm(`Send a test email to ${to}? Current Email settings will be saved first.`)) return;
+
+  // The test is sent from stored settings, so persist the form first.
+  if (!(await saveSettings())) return;
+
+  sendTestButton.disabled = true;
+  setStatus('Sending test email…');
+  try {
+    const result = await bridge().sendTestEmail({ to });
+    if (result && result.ok) {
+      setStatus(`Test email sent to ${to}. Check your inbox and junk/spam folder.`, 'ok');
+    } else {
+      const detail = result && result.error ? ` ${result.error}` : '';
+      setStatus(`Test email could not be sent.${detail} It's saved in the Outbox tab — use Resend to try again.`, 'error');
+      await selectTab('outbox');
+    }
+  } catch (err) {
+    setStatus(`Test email failed: ${err.message}`, 'error');
+  } finally {
+    sendTestButton.disabled = false;
   }
 }
 
@@ -242,8 +386,15 @@ async function refreshOutbox() {
     }
     for (const delivery of deliveries) {
       const row = makeElement('tr');
-      row.appendChild(makeElement('td', null, delivery.email));
-      row.appendChild(makeElement('td', null, delivery.status));
+      const emailCell = makeElement('td');
+      const emailInput = makeElement('input', 'resend-email');
+      emailInput.type = 'email';
+      emailInput.value = delivery.email || '';
+      emailInput.setAttribute('aria-label', `Resend address for ${delivery.email || 'delivery'}`);
+      emailCell.appendChild(emailInput);
+      row.appendChild(emailCell);
+      const statusText = delivery.kind === 'test' ? `test · ${delivery.status}` : delivery.status;
+      row.appendChild(makeElement('td', null, statusText));
       row.appendChild(makeElement('td', null, delivery.attemptCount || 0));
       row.appendChild(makeElement('td', null, formatDate(delivery.sentAt)));
       row.appendChild(makeElement('td', 'last-error', delivery.lastError));
@@ -251,7 +402,7 @@ async function refreshOutbox() {
       const actions = makeElement('td', 'actions-cell');
       const resend = makeElement('button', 'secondary', 'Resend');
       resend.type = 'button';
-      resend.addEventListener('click', () => resendDelivery(delivery));
+      resend.addEventListener('click', () => resendDelivery(delivery, emailInput));
       const remove = makeElement('button', 'ghost', 'Delete');
       remove.type = 'button';
       remove.addEventListener('click', () => deleteDelivery(delivery));
@@ -264,20 +415,27 @@ async function refreshOutbox() {
   }
 }
 
-async function resendDelivery(delivery) {
-  const answer = window.prompt('Resend to (leave blank to keep the current address):', delivery.email || '');
-  if (answer == null) return;
-  const corrected = answer.trim();
+async function resendDelivery(delivery, emailInput) {
+  // Electron renderers do not implement window.prompt(), so the corrected
+  // address is edited directly in the outbox row instead.
+  const corrected = emailInput && emailInput.value ? emailInput.value.trim() : '';
+  let updated;
   try {
-    const updated = await bridge().resendDelivery(
+    updated = await bridge().resendDelivery(
       delivery.id,
       corrected ? { email: corrected } : {},
     );
-    setStatus(`Requeued delivery to ${updated.email}.`, 'ok');
-    await refreshOutbox();
+    setStatus(`Requeued to ${updated.email}; attempting send now.`, 'ok');
   } catch (err) {
     setStatus(`Could not resend delivery: ${err.message}`, 'error');
+    return;
   }
+  try {
+    await bridge().flushOutbox();
+  } catch (err) {
+    setStatus(`Requeued, but the send could not start: ${err.message}`, 'error');
+  }
+  await refreshOutbox();
 }
 
 async function deleteDelivery(delivery) {
@@ -409,18 +567,66 @@ async function init() {
   }
 }
 
+providerSelect.addEventListener('change', applyProviderPreset);
+microsoftSignInButton.addEventListener('click', async () => {
+  try {
+    const clientId = document.getElementById('oauth-client-id').value.trim();
+    const tenant = document.getElementById('oauth-tenant').value.trim() || 'common';
+    if (!clientId) {
+      setStatus('Enter the Microsoft app (client) ID first.', 'error');
+      return;
+    }
+    setStatus('Opening your browser for Microsoft sign-in…');
+    const result = await bridge().microsoftSignIn({ clientId, tenant });
+    applyMicrosoftResult(result);
+    await refreshMicrosoftStatus();
+    setStatus(`Signed in as ${result.signedInAs}. Fields updated — save changes, then send a test email.`, 'ok');
+  } catch (err) {
+    setStatus(`Microsoft sign-in failed: ${err.message}`, 'error');
+  }
+});
+microsoftSignOutButton.addEventListener('click', async () => {
+  try {
+    const result = await bridge().microsoftSignOut();
+    await refreshMicrosoftStatus();
+    setStatus(result.ready ? 'Still signed in.' : 'Microsoft sign-in removed.', 'ok');
+  } catch (err) {
+    setStatus(`Could not sign out: ${err.message}`, 'error');
+  }
+});
 unlockForm.addEventListener('submit', unlock);
 setupForm.addEventListener('submit', finishSetup);
-document.getElementById('unlock-cancel').addEventListener('click', () => {
+document.getElementById('unlock-cancel').addEventListener('click', async () => {
   unlockPin.value = '';
   setError(unlockError, '');
+  try {
+    // Before setup there is no kiosk to return to, so exit instead of leaving
+    // an orphaned setup window on screen.
+    if (await bridge().isConfigured()) await bridge().closeAdmin();
+    else await bridge().quitApp();
+  } catch (err) {
+    setError(unlockError, err.message);
+  }
 });
-document.getElementById('lock-btn').addEventListener('click', () => {
+document.getElementById('lock-btn').addEventListener('click', async () => {
   setStatus('');
-  showView('unlock');
-  unlockPin.focus();
+  try {
+    await bridge().closeAdmin();
+  } catch (err) {
+    setStatus(`Could not close admin: ${err.message}`, 'error');
+  }
+});
+document.getElementById('exit-btn').addEventListener('click', async () => {
+  const accepted = window.confirm('Exit the photo booth app? Queued emails stay on disk and will retry next time.');
+  if (!accepted) return;
+  try {
+    await bridge().quitApp();
+  } catch (err) {
+    setStatus(`Could not exit: ${err.message}`, 'error');
+  }
 });
 document.getElementById('save-btn').addEventListener('click', saveSettings);
+sendTestButton.addEventListener('click', sendTest);
 document.getElementById('change-pin-btn').addEventListener('click', changePin);
 document.getElementById('photos-refresh').addEventListener('click', refreshPhotos);
 photoStateFilter.addEventListener('change', refreshPhotos);

@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Photobooth Admin</title>
     <link rel="stylesheet" href="admin.css" />
+    <script src="providers.js" defer></script>
     <script src="admin.js" defer></script>
   </head>
   <body>
@@ -57,7 +58,8 @@
         </div>
         <div class="topbar-actions">
           <span id="status" class="status" role="status" aria-live="polite"></span>
-          <button type="button" id="lock-btn" class="ghost">Lock admin</button>
+          <button type="button" id="lock-btn" class="ghost">Lock &amp; close admin</button>
+          <button type="button" id="exit-btn" class="danger">Exit app</button>
         </div>
       </header>
       <div class="layout">
@@ -114,6 +116,16 @@
                   <input id="zip-threshold" data-path="delivery.zipThresholdBytes" data-megabytes="true" type="number" min="0" step="0.1" />
                   <p class="hint">Larger deliveries are sent as a ZIP file.</p>
                 </div>
+                <div class="field">
+                  <label for="retry-delays">Retry delays (minutes)</label>
+                  <input id="retry-delays" data-path="outbox.retryDelaysMinutes" data-list="true" type="text" placeholder="5, 10, 15, 30, 60" />
+                  <p class="hint">Minutes before each failed attempt is retried. The last value is used for all later attempts.</p>
+                </div>
+                <div class="field">
+                  <label for="rate-limit-fallback">Rate-limit fallback (minutes)</label>
+                  <input id="rate-limit-fallback" data-path="outbox.rateLimitFallbackMinutes" type="number" min="1" max="1440" step="1" />
+                  <p class="hint">Used when SMTP reports a rate limit without saying when it clears. Sending pauses for all messages.</p>
+                </div>
               </div>
             </section>
 
@@ -128,9 +140,34 @@
                     <option value="ses">Amazon SES</option>
                     <option value="mailgun">Mailgun</option>
                     <option value="sendgrid">SendGrid</option>
-                    <option value="o365">Office 365</option>
                     <option value="workspace">Google Workspace</option>
+                    <option value="microsoft">Microsoft OAuth (personal / work)</option>
                   </select>
+                  <p id="provider-note" class="hint"></p>
+                </div>
+                <div id="provider-guide" class="provider-guide field-wide"></div>
+                <div id="microsoft-oauth" class="field-wide" hidden>
+                  <div class="field-grid">
+                    <div class="field">
+                      <label for="oauth-client-id">Microsoft app (client) ID</label>
+                      <input id="oauth-client-id" data-path="email.oauth.clientId" type="text" autocomplete="off" />
+                    </div>
+                    <div class="field">
+                      <label for="oauth-tenant">Tenant</label>
+                      <input id="oauth-tenant" data-path="email.oauth.tenant" type="text" placeholder="common" />
+                    </div>
+                    <div class="field field-wide">
+                      <p id="microsoft-status" class="hint">Not signed in.</p>
+                      <div class="button-row">
+                        <button type="button" id="microsoft-signin-btn" class="primary">Sign in with Microsoft</button>
+                        <button type="button" id="microsoft-signout-btn" class="ghost">Sign out</button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+                <div class="field" id="smtp-region-field" hidden>
+                  <label for="smtp-region">SES region</label>
+                  <input id="smtp-region" data-path="email.region" type="text" placeholder="ap-southeast-2" />
                 </div>
                 <div class="field">
                   <label for="smtp-host">SMTP host</label>
@@ -166,9 +203,25 @@
                   <label for="email-subject">Subject</label>
                   <input id="email-subject" data-path="email.subject" type="text" />
                 </div>
+                <div class="field">
+                  <label for="email-body-format">Body format</label>
+                  <select id="email-body-format" data-path="email.bodyFormat">
+                    <option value="text">Plain text</option>
+                    <option value="html">HTML</option>
+                  </select>
+                </div>
                 <div class="field field-wide">
                   <label for="email-body">Body template</label>
-                  <textarea id="email-body" data-path="email.bodyTemplate" rows="5"></textarea>
+                  <textarea id="email-body" data-path="email.bodyTemplate" rows="7"></textarea>
+                  <p class="hint">Tokens: {{email}}, {{name}}, {{count}}, {{photoCount}}, {{date}}. HTML templates can use tags such as &lt;p&gt; and &lt;br&gt;; token values are escaped, and a plain-text version is generated automatically. Unknown tokens become empty.</p>
+                </div>
+                <div class="field field-wide">
+                  <label for="test-email-to">Test email recipient</label>
+                  <div class="test-email-row">
+                    <input id="test-email-to" type="email" placeholder="you@example.com" />
+                    <button type="button" id="send-test-btn" class="primary">Send test email</button>
+                  </div>
+                  <p class="hint">After confirming, saves the current Email settings and queues a message using the template above. Success or failure is shown in the Outbox tab; check the inbox and junk/spam folder.</p>
                 </div>
               </div>
             </section>

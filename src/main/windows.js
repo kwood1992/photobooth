@@ -44,6 +44,8 @@ function createAdminWindow() {
     width: 1100,
     height: 760,
     title: 'Photobooth Admin',
+    // The kiosk is fullscreen; the admin window must be able to sit above it.
+    alwaysOnTop: true,
     webPreferences: {
       preload: PRELOAD_PATH,
       contextIsolation: true,

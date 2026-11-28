@@ -6,7 +6,11 @@
 
 const crypto = require('node:crypto');
 
-const EMAIL_PROVIDERS = ['smtp', 'gmail', 'ses', 'mailgun', 'sendgrid', 'o365', 'workspace'];
+const EMAIL_PROVIDERS = ['smtp', 'gmail', 'ses', 'mailgun', 'sendgrid', 'workspace', 'microsoft'];
+
+// Google/Microsoft password SMTP options were retired; old saved values move
+// to the Microsoft OAuth provider so the admin panel shows a usable choice.
+const LEGACY_MICROSOFT_PROVIDERS = new Set(['o365', 'outlook']);
 
 const DEFAULT_CONFIG = {
   watchedFolder: '',
@@ -17,8 +21,18 @@ const DEFAULT_CONFIG = {
     jpegQuality: 85,
     zipThresholdBytes: 18 * 1024 * 1024,
   },
+  outbox: {
+    retryDelaysMinutes: [5, 10, 15, 30, 60],
+    rateLimitFallbackMinutes: 15,
+  },
   email: {
     provider: 'smtp',
+    region: '',
+    oauth: {
+      clientId: '',
+      tenant: 'common',
+      signedInAs: '',
+    },
     smtp: {
       host: '',
       port: 587,
@@ -29,6 +43,7 @@ const DEFAULT_CONFIG = {
       fromAddress: '',
     },
     subject: 'Your Santa photos',
+    bodyFormat: 'text',
     bodyTemplate: 'Here are your photos!',
   },
   consent: {
@@ -94,7 +109,15 @@ function getEffectiveConfig(store) {
   if (!store || typeof store.getConfig !== 'function') {
     throw new TypeError('getEffectiveConfig requires a store');
   }
-  return deepMerge(DEFAULT_CONFIG, store.getConfig());
+  const stored = store.getConfig();
+  if (isPlainObject(stored) && isPlainObject(stored.email)
+      && LEGACY_MICROSOFT_PROVIDERS.has(stored.email.provider)) {
+    return deepMerge(DEFAULT_CONFIG, {
+      ...stored,
+      email: { ...stored.email, provider: 'microsoft' },
+    });
+  }
+  return deepMerge(DEFAULT_CONFIG, stored);
 }
 
 function asString(value, label) {
@@ -125,6 +148,20 @@ function asEnum(value, allowed, label) {
   return value;
 }
 
+// Comma-separated text from the admin form is normalized into a number array.
+function asMinuteList(value, label) {
+  const items = Array.isArray(value)
+    ? value
+    : (typeof value === 'string' ? value.split(',') : null);
+  if (!Array.isArray(items) || items.length === 0 || items.length > 12) {
+    throw new TypeError(`${label} must be a list of 1 to 12 minute values`);
+  }
+  return items.map((item) => {
+    const trimmed = typeof item === 'string' ? item.trim() : item;
+    return asNumber(trimmed === '' ? NaN : trimmed, label, { integer: true, min: 1, max: 1440 });
+  });
+}
+
 // Only known settings are accepted. Unknown keys (and raw PIN fields, which
 // must go through setPin) are ignored rather than being persisted.
 const PATCH_VALIDATORS = {
@@ -134,7 +171,13 @@ const PATCH_VALIDATORS = {
   'delivery.resizeLongEdge': (value) => asNumber(value, 'delivery.resizeLongEdge', { integer: true, min: 1 }),
   'delivery.jpegQuality': (value) => asNumber(value, 'delivery.jpegQuality', { integer: true, min: 1, max: 100 }),
   'delivery.zipThresholdBytes': (value) => asNumber(value, 'delivery.zipThresholdBytes', { integer: true, min: 0 }),
+  'outbox.retryDelaysMinutes': (value) => asMinuteList(value, 'outbox.retryDelaysMinutes'),
+  'outbox.rateLimitFallbackMinutes': (value) => asNumber(value, 'outbox.rateLimitFallbackMinutes', { integer: true, min: 1, max: 1440 }),
   'email.provider': (value) => asEnum(value, EMAIL_PROVIDERS, 'email.provider'),
+  'email.region': (value) => asString(value, 'email.region'),
+  'email.oauth.clientId': (value) => asString(value, 'email.oauth.clientId'),
+  'email.oauth.tenant': (value) => asString(value, 'email.oauth.tenant'),
+  'email.oauth.signedInAs': (value) => asString(value, 'email.oauth.signedInAs'),
   'email.smtp.host': (value) => asString(value, 'email.smtp.host'),
   'email.smtp.port': (value) => asNumber(value, 'email.smtp.port', { integer: true, min: 1, max: 65535 }),
   'email.smtp.secure': (value) => asBoolean(value, 'email.smtp.secure'),
@@ -143,6 +186,7 @@ const PATCH_VALIDATORS = {
   'email.smtp.fromName': (value) => asString(value, 'email.smtp.fromName'),
   'email.smtp.fromAddress': (value) => asString(value, 'email.smtp.fromAddress'),
   'email.subject': (value) => asString(value, 'email.subject'),
+  'email.bodyFormat': (value) => asEnum(value, ['text', 'html'], 'email.bodyFormat'),
   'email.bodyTemplate': (value) => asString(value, 'email.bodyTemplate'),
   'consent.enabled': (value) => asBoolean(value, 'consent.enabled'),
   'consent.wording': (value) => asString(value, 'consent.wording'),

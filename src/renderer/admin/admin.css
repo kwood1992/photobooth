@@ -175,6 +175,39 @@ code {
 .field { min-width: 0; }
 .field-wide { grid-column: 1 / -1; }
 
+.provider-guide-details {
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fbfcfe;
+}
+
+.provider-guide-details summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--accent-dark);
+}
+
+.provider-guide-details[open] summary { margin-bottom: 10px; }
+
+.provider-guide-body {
+  color: var(--ink);
+  font-size: 0.88rem;
+  line-height: 1.5;
+}
+
+.provider-guide-body ol { margin: 0 0 10px; padding-left: 1.4rem; }
+.provider-guide-body li + li { margin-top: 4px; }
+
+.provider-warning {
+  margin: 0;
+  padding: 8px 10px;
+  border-left: 3px solid var(--danger);
+  border-radius: 4px;
+  background: #fff4f2;
+  color: #7a1d14;
+}
+
 .field label {
   display: block;
   margin-bottom: 6px;
@@ -297,6 +330,9 @@ button.ghost:hover { background: #eef1f6; }
 
 .button-row { display: flex; flex-wrap: wrap; gap: 10px; }
 
+.test-email-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; }
+.test-email-row input[type="email"] { flex: 1 1 220px; width: auto; min-width: 180px; }
+
 .filter-row { max-width: 240px; margin-bottom: 18px; }
 
 button.danger {
@@ -354,6 +390,16 @@ button.danger:hover { background: #fdeceb; }
 .record-table .actions-cell { display: flex; gap: 6px; white-space: nowrap; }
 .record-table button { padding: 6px 10px; font-size: 0.85rem; }
 .record-table .last-error { max-width: 260px; color: var(--danger); font-size: 0.85rem; }
+.record-table .resend-email {
+  width: 100%;
+  min-width: 190px;
+  padding: 6px 8px;
+  font-size: 0.85rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--ink);
+}
 
 .export-result {
   margin: 16px 0;

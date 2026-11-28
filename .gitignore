@@ -1,5 +1,6 @@
 node_modules/
 dist/
+.local-libs/
 out/
 release/
 .DS_Store

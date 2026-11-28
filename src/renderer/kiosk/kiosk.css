@@ -232,6 +232,28 @@ html, body {
 }
 .panel--done .button { margin-top: 24px; }
 
+.admin-button {
+  position: fixed;
+  left: 16px;
+  bottom: 16px;
+  z-index: 20;
+  min-width: 64px;
+  min-height: 44px;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  border-radius: 8px;
+  background: rgba(16, 21, 34, 0.62);
+  color: #fff;
+  font-size: 0.85rem;
+  opacity: 0.5;
+  cursor: pointer;
+}
+.admin-button:hover,
+.admin-button:focus-visible {
+  opacity: 1;
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}
+
 .notice {
   position: fixed;
   top: 16px;

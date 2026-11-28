@@ -4,14 +4,16 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { randomUUID } = require('node:crypto');
-const { app, BrowserWindow, globalShortcut, net, nativeImage, protocol, screen } = require('electron');
+const { app, BrowserWindow, globalShortcut, net, nativeImage, protocol, safeStorage, screen, shell } = require('electron');
 const { createStore } = require('./store');
 const { getEffectiveConfig, isConfigured } = require('./config');
 const { registerIpc } = require('./ipc');
 const { createOutbox } = require('./outbox');
 const { buildAttachments, cleanupAttachments } = require('./packaging');
-const { buildTransport, renderBody, resolveSmtp, sendMessage } = require('./email');
+const { buildTransport, renderEmailBody, resolveSmtp, sendMessage, sendTestEmail } = require('./email');
 const { createWatcher, resolveWatchedFolder } = require('./watcher');
+const { createOAuthStore } = require('./oauth-store');
+const { createOAuthManager } = require('./oauth-manager');
 const { createKioskWindow, createAdminWindow } = require('./windows');
 const {
   setupPortableMode,
@@ -40,6 +42,7 @@ let kioskWindow = null;
 let adminWindow = null;
 let watcher = null;
 let outbox = null;
+let oauthManager = null;
 let kioskStarted = false;
 let registeredShortcut = null;
 
@@ -86,6 +89,16 @@ function openAdmin() {
   }
   adminWindow = createAdminWindow();
   adminWindow.on('closed', () => { adminWindow = null; });
+}
+
+// Destroy rather than hide: a hidden admin window still shows up in Alt+Tab
+// and the macOS app switcher, which would let guests reach the PIN gate.
+function closeAdmin() {
+  if (!adminWindow || adminWindow.isDestroyed()) return;
+  const win = adminWindow;
+  adminWindow = null;
+  win.destroy();
+  focusKiosk();
 }
 
 // On a fresh install the kiosk is not created at all; the admin setup screen
@@ -142,6 +155,8 @@ function handleConfigChanged(next, previous) {
 function finishSetup() {
   if (!store || !isConfigured(getEffectiveConfig(store))) return false;
   startKiosk();
+  // The setup/admin window must not survive into the guest-facing kiosk.
+  closeAdmin();
   return true;
 }
 
@@ -213,9 +228,18 @@ async function resizeImage(filePath, { longEdge, quality } = {}) {
 // effect without an app restart.
 function createDeliverySender() {
   return async (delivery) => {
-    const config = getEffectiveConfig(store);
+    const config = await (oauthManager
+      ? oauthManager.prepare(getEffectiveConfig(store))
+      : getEffectiveConfig(store));
     const smtp = resolveSmtp(config);
     if (!smtp.host) throw new Error('SMTP host is not configured');
+
+    // Admin test emails carry no photos; send them with the configured
+    // template through the same transport so outbox results stay accurate.
+    if (delivery.kind === 'test') {
+      await sendTestEmail(config, delivery.email);
+      return;
+    }
 
     const photoPaths = delivery.photoIds
       .map((id) => store.getPhoto(id))
@@ -248,7 +272,7 @@ function createDeliverySender() {
         from,
         to: delivery.email,
         subject: config.email.subject,
-        text: renderBody(config.email.bodyTemplate, vars),
+        ...renderEmailBody(config, vars),
         attachments: bundle.files.map((file) => ({ filename: file.filename, path: file.path })),
       });
     } finally {
@@ -259,7 +283,14 @@ function createDeliverySender() {
 
 function startOutbox() {
   if (outbox) return outbox;
-  outbox = createOutbox({ store, sendDelivery: createDeliverySender(), logger: console });
+  outbox = createOutbox({
+    store,
+    sendDelivery: createDeliverySender(),
+    logger: console,
+    retryDelaysMs: () => (getEffectiveConfig(store).outbox.retryDelaysMinutes || [])
+      .map((minutes) => Number(minutes) * 60 * 1000),
+    rateLimitFallbackMs: () => Number(getEffectiveConfig(store).outbox.rateLimitFallbackMinutes) * 60 * 1000,
+  });
   const started = outbox.start();
   if (started && typeof started.catch === 'function') {
     started.catch((err) => console.warn(`[photobooth] Outbox flush failed: ${err.message}`));
@@ -278,6 +309,15 @@ if (!app.requestSingleInstanceLock()) {
   app.whenReady().then(() => {
     try {
       store = createStore(path.join(app.getPath('userData'), 'booth.json'));
+      oauthManager = createOAuthManager({
+        store,
+        oauthStore: createOAuthStore({
+          filePath: path.join(app.getPath('userData'), 'oauth-tokens.json'),
+          safeStorage,
+        }),
+        openExternal: (url) => shell.openExternal(url),
+        onConfigChanged: handleConfigChanged,
+      });
       registerIpc({
         store,
         userDataDir: app.getPath('userData'),
@@ -286,12 +326,17 @@ if (!app.requestSingleInstanceLock()) {
         // The outbox only exists once the kiosk has started; flushing before
         // then is a harmless no-op.
         flushOutbox: () => (outbox ? outbox.flush() : Promise.resolve()),
+        openAdmin,
+        closeAdmin,
+        quitApp: () => app.quit(),
+        microsoft: oauthManager,
+        prepareConfig: (config) => (oauthManager ? oauthManager.prepare(config) : config),
       });
       registerPhotoProtocol();
       registerAdminShortcut();
       setAutoLaunch(getEffectiveConfig(store).kiosk.autoLaunch);
-      openAdmin();
       if (configured()) startKiosk();
+      else openAdmin();
     } catch (err) {
       console.error('[photobooth] Failed to start:', err);
       app.quit();
@@ -305,7 +350,7 @@ if (!app.requestSingleInstanceLock()) {
       return;
     }
     if (!kioskWindow) startKiosk();
-    openAdmin();
+    focusKiosk();
   });
 }
 

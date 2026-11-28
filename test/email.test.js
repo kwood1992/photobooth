@@ -4,9 +4,12 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const {
   PROVIDER_PRESETS,
+  smtpHostForMicrosoft,
   resolveSmtp,
   buildTransport,
   renderBody,
+  renderEmailBody,
+  htmlToText,
   sendMessage,
   sendTestEmail,
 } = require('../src/main/email');
@@ -38,7 +41,6 @@ test('provider presets resolve host, port and secure when host is empty', () => 
     ['ses', 'email-smtp.us-east-1.amazonaws.com', 587, false],
     ['mailgun', 'smtp.mailgun.org', 587, false],
     ['sendgrid', 'smtp.sendgrid.net', 587, false],
-    ['o365', 'smtp.office365.com', 587, false],
     ['workspace', 'smtp.gmail.com', 587, false],
     ['smtp', '', 587, false],
   ];
@@ -79,6 +81,48 @@ test('a deliberately non-default port survives preset host resolution', () => {
   assert.equal(smtp.secure, true);
 });
 
+test('Microsoft OAuth picks the SMTP host from the signed-in account', () => {
+  assert.equal(smtpHostForMicrosoft('someone@hotmail.com'), 'smtp-mail.outlook.com');
+  assert.equal(smtpHostForMicrosoft('someone@outlook.com'), 'smtp-mail.outlook.com');
+  assert.equal(smtpHostForMicrosoft('someone@contoso.com'), 'smtp.office365.com');
+
+  const personal = resolveSmtp(configFor('microsoft', {}, {
+    oauth: { signedInAs: 'someone@hotmail.com' },
+  }));
+  assert.equal(personal.host, 'smtp-mail.outlook.com');
+  assert.equal(personal.port, 587);
+  assert.equal(personal.secure, false);
+
+  const work = resolveSmtp(configFor('microsoft', {}, {
+    oauth: { signedInAs: 'someone@contoso.com' },
+  }));
+  assert.equal(work.host, 'smtp.office365.com');
+});
+
+test('buildTransport uses OAuth2 auth for Microsoft with an access token', () => {
+  const refreshCallback = () => {};
+  const config = configFor('microsoft', { user: 'someone@hotmail.com' }, {
+    oauth: {
+      signedInAs: 'someone@hotmail.com',
+      accessToken: 'access-token',
+      refreshCallback,
+    },
+  });
+  const transporter = buildTransport(config);
+  assert.equal(transporter.options.host, 'smtp-mail.outlook.com');
+  assert.equal(transporter.options.auth.type, 'OAuth2');
+  assert.equal(transporter.options.auth.user, 'someone@hotmail.com');
+  assert.equal(transporter.options.auth.accessToken, 'access-token');
+  assert.equal(transporter.options.auth.provisionCallback, refreshCallback);
+});
+
+test('buildTransport refuses Microsoft sends before sign-in', () => {
+  assert.throws(
+    () => buildTransport(configFor('microsoft', { user: 'someone@hotmail.com' })),
+    /Microsoft sign-in is required/,
+  );
+});
+
 test('buildTransport creates a nodemailer transporter with the resolved settings', () => {
   const transporter = buildTransport(configFor('gmail', { user: 'u@example.com', pass: 'pw' }));
   assert.equal(typeof transporter.sendMail, 'function');
@@ -96,6 +140,41 @@ test('renderBody replaces {{tokens}} and leaves unknown values empty', () => {
   assert.equal(rendered, 'Hi Sam, 3 photos.  ');
   assert.deepEqual(vars, { name: 'Sam', count: 3, nothing: null });
   assert.equal(renderBody(null, vars), '');
+});
+
+test('renderEmailBody defaults to plain text with no html part', () => {
+  const config = configFor('smtp', {}, { bodyTemplate: 'Hi {{name}}' });
+  assert.deepEqual(renderEmailBody(config, { name: 'Sam' }), { text: 'Hi Sam' });
+});
+
+test('renderEmailBody escapes HTML tokens and builds a plain-text alternative', () => {
+  const config = configFor('smtp', {}, {
+    bodyFormat: 'html',
+    bodyTemplate: '<p>Hi {{ name }}</p><p>{{count}} photos for {{email}}</p>',
+  });
+  const body = renderEmailBody(config, {
+    name: '<script>alert(1)</script>',
+    count: 2,
+    email: 'sam+photos@example.com',
+  });
+
+  assert.equal(
+    body.html,
+    '<p>Hi &lt;script&gt;alert(1)&lt;/script&gt;</p><p>2 photos for sam+photos@example.com</p>',
+  );
+  assert.equal(
+    body.text,
+    'Hi <script>alert(1)</script>\n2 photos for sam+photos@example.com',
+  );
+  assert.doesNotMatch(body.html, /<script>/);
+});
+
+test('htmlToText keeps line breaks, list bullets and decoded entities', () => {
+  assert.equal(
+    htmlToText('<h1>Photos</h1><p>Line one<br>Line two</p><ul><li>A &amp; B</li><li>C</li></ul>'),
+    'Photos\nLine one\nLine two\n• A & B\n• C',
+  );
+  assert.equal(htmlToText(null), '');
 });
 
 test('sendMessage rejects invalid input and wraps transport errors', async () => {
@@ -136,10 +215,34 @@ test('sendTestEmail verifies the transport and defaults from to the recipient', 
   assert.equal(sent.length, 1);
   assert.equal(sent[0].to, 'family@example.com');
   assert.deepEqual(sent[0].from, { name: 'Santa Photos', address: 'family@example.com' });
-  assert.match(sent[0].text, /test email/i);
+  assert.match(sent[0].text, /Hi Guest, 2 photos are attached\./);
+  assert.equal(sent[0].html, undefined);
 
   await assert.rejects(
     () => sendTestEmail(configFor('gmail'), 'bad-address', { createTransport: fake }),
     /valid recipient/,
   );
+});
+
+test('sendMessage forwards a html part when supplied', async () => {
+  const messages = [];
+  const transporter = { sendMail: async (message) => { messages.push(message); } };
+  await sendMessage(transporter, { to: 'a@b', text: 'plain', html: '<p>rich</p>' });
+  assert.equal(messages[0].text, 'plain');
+  assert.equal(messages[0].html, '<p>rich</p>');
+});
+
+test('sendTestEmail previews the configured HTML template', async () => {
+  const sent = [];
+  const fake = () => ({ sendMail: async (message) => { sent.push(message); } });
+  await sendTestEmail(
+    configFor('gmail', {}, {
+      bodyFormat: 'html',
+      bodyTemplate: '<p>Photos for {{email}}</p>',
+    }),
+    'family@example.com',
+    { createTransport: fake },
+  );
+  assert.equal(sent[0].html, '<p>Photos for family@example.com</p>');
+  assert.equal(sent[0].text, 'Photos for family@example.com');
 });

@@ -16,8 +16,9 @@ const PROVIDER_PRESETS = {
   ses: { host: 'email-smtp.<region>.amazonaws.com', port: DEFAULT_SMTP_PORT, secure: false },
   mailgun: { host: 'smtp.mailgun.org', port: DEFAULT_SMTP_PORT, secure: false },
   sendgrid: { host: 'smtp.sendgrid.net', port: DEFAULT_SMTP_PORT, secure: false },
-  o365: { host: 'smtp.office365.com', port: DEFAULT_SMTP_PORT, secure: false },
   workspace: { host: 'smtp.gmail.com', port: DEFAULT_SMTP_PORT, secure: false },
+  // Host is derived from the signed-in account (personal vs Microsoft 365).
+  microsoft: { host: '', port: DEFAULT_SMTP_PORT, secure: false },
 };
 
 function isObject(value) {
@@ -41,8 +42,25 @@ function toBoolean(value) {
   return null;
 }
 
+const PERSONAL_MICROSOFT_DOMAINS = new Set([
+  'outlook.com', 'hotmail.com', 'live.com', 'msn.com', 'live.co.uk', 'hotmail.co.uk',
+]);
+
+// Personal Microsoft mailboxes use smtp-mail.outlook.com; Microsoft 365
+// mailboxes use smtp.office365.com. Both accept XOAUTH2 on port 587/STARTTLS.
+function smtpHostForMicrosoft(address) {
+  const value = trimmed(address).toLowerCase();
+  const domain = value.includes('@') ? value.split('@').pop() : '';
+  return PERSONAL_MICROSOFT_DOMAINS.has(domain)
+    ? 'smtp-mail.outlook.com'
+    : 'smtp.office365.com';
+}
+
 function presetHost(provider, email, smtp) {
   const preset = PROVIDER_PRESETS[provider] || PROVIDER_PRESETS.smtp;
+  if (provider === 'microsoft') {
+    return trimmed(smtp.host) || smtpHostForMicrosoft(email.oauth && email.oauth.signedInAs);
+  }
   if (provider !== 'ses') return preset.host;
   // config.js has no SES region field yet; accept a few natural locations and
   // fall back to the usual default region.
@@ -77,6 +95,7 @@ function resolveSmtp(config) {
 
   return {
     ...smtp,
+    provider,
     host: host || presetHost(provider, email, smtp),
     port,
     secure,
@@ -91,23 +110,94 @@ function buildTransport(config) {
   const smtp = resolveSmtp(config);
   if (!smtp.host) throw new Error('SMTP host is not configured');
   const options = { host: smtp.host, port: smtp.port, secure: smtp.secure };
-  if (smtp.user) options.auth = { user: smtp.user, pass: smtp.pass };
+
+  if (smtp.provider === 'microsoft') {
+    const oauth = isObject(config && config.email && config.email.oauth) ? config.email.oauth : {};
+    const accessToken = trimmed(oauth.accessToken);
+    if (!accessToken) {
+      throw new Error('Microsoft sign-in is required. Open Admin → Email → Sign in with Microsoft.');
+    }
+    // Nodemailer builds the SASL XOAUTH2 string. A provision callback lets it
+    // ask for a fresh token mid-send if Microsoft rejects the cached one.
+    options.auth = {
+      type: 'OAuth2',
+      user: smtp.user,
+      accessToken,
+      provisionCallback: typeof oauth.refreshCallback === 'function'
+        ? oauth.refreshCallback
+        : (_user, _renew, callback) => callback(new Error('Microsoft token expired; sign in again in Admin → Email.')),
+    };
+  } else if (smtp.user) {
+    options.auth = { user: smtp.user, pass: smtp.pass };
+  }
   return nodemailer.createTransport(options);
 }
 
 // Minimal {{token}} substitution for the configured body template. Unknown
-// tokens become empty strings; values are stringified.
-function renderBody(template, vars = {}) {
+// tokens become empty strings; values are stringified. In HTML templates the
+// substituted values are escaped so a guest-supplied address cannot inject
+// markup — the template itself is trusted admin content.
+const HTML_ESCAPES = {
+  '&': '&amp;',
+  '<': '&lt;',
+  '>': '&gt;',
+  '"': '&quot;',
+  "'": '&#39;',
+};
+
+function escapeHtml(value) {
+  return String(value).replace(/[&<>"']/g, (character) => HTML_ESCAPES[character]);
+}
+
+function renderBody(template, vars = {}, { escape = false } = {}) {
   if (typeof template !== 'string') return '';
   const source = isObject(vars) ? vars : {};
   return template.replace(/\{\{\s*([\w.-]+)\s*\}\}/g, (_match, key) => {
     if (!Object.prototype.hasOwnProperty.call(source, key)) return '';
     const value = source[key];
-    return value == null ? '' : String(value);
+    if (value == null) return '';
+    return escape ? escapeHtml(value) : String(value);
   });
 }
 
-async function sendMessage(transporter, { to, subject, text, attachments, from } = {}) {
+// Plain-text alternative for HTML messages. Keeps the same words and line
+// breaks, so text-only mail clients and screen readers still get the message.
+function htmlToText(html) {
+  if (typeof html !== 'string') return '';
+  return html
+    .replace(/<!--[\s\S]*?-->/g, '')
+    .replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, '')
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<li\b[^>]*>/gi, '• ')
+    .replace(/<\/(p|div|li|h[1-6]|tr|section|article|blockquote)>/gi, '\n')
+    .replace(/<[^>]*>/g, '')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&amp;/gi, '&')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"')
+    .replace(/&(?:apos|#39|#x27);/gi, "'")
+    .replace(/\r\n?/g, '\n')
+    .split('\n')
+    .map((line) => line.replace(/[ \t]+/g, ' ').trimEnd())
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+// Renders the configured template into nodemailer's text/html fields. HTML
+// bodies always carry an auto-generated plain-text alternative.
+function renderEmailBody(config, vars = {}) {
+  const email = isObject(config && config.email) ? config.email : {};
+  const template = typeof email.bodyTemplate === 'string' ? email.bodyTemplate : '';
+  if (email.bodyFormat === 'html') {
+    const html = renderBody(template, vars, { escape: true });
+    return { text: htmlToText(html), html };
+  }
+  return { text: renderBody(template, vars) };
+}
+
+async function sendMessage(transporter, { to, subject, text, html, attachments, from } = {}) {
   if (!transporter || typeof transporter.sendMail !== 'function') {
     throw new TypeError('sendMessage requires a nodemailer transporter');
   }
@@ -119,6 +209,7 @@ async function sendMessage(transporter, { to, subject, text, attachments, from }
     subject: typeof subject === 'string' ? subject : '',
     text: typeof text === 'string' ? text : '',
   };
+  if (typeof html === 'string') message.html = html;
   if (attachments != null) {
     if (!Array.isArray(attachments)) throw new TypeError('attachments must be an array');
     message.attachments = attachments;
@@ -143,19 +234,30 @@ async function sendTestEmail(config, to, { createTransport = buildTransport } = 
   if (!smtp.host) throw new Error('SMTP host is not configured');
 
   const transport = createTransport(config);
+  // Use the real template so the test doubles as a formatting preview.
+  const body = renderEmailBody(config, {
+    email: recipient,
+    name: 'Guest',
+    photoCount: 2,
+    count: 2,
+    date: new Date().toLocaleDateString(),
+  });
   await sendMessage(transport, {
     from: { name: smtp.fromName || undefined, address: smtp.fromAddress || recipient },
     to: recipient,
     subject: 'Photobooth test email',
-    text: 'This is a test email from the photo booth. If you received it, email delivery is working.',
+    ...body,
   });
 }
 
 module.exports = {
   PROVIDER_PRESETS,
+  smtpHostForMicrosoft,
   resolveSmtp,
   buildTransport,
   renderBody,
+  renderEmailBody,
+  htmlToText,
   sendMessage,
   sendTestEmail,
 };

@@ -21,6 +21,12 @@ contextBridge.exposeInMainWorld('booth', {
   isConfigured: () => ipcRenderer.invoke('booth:isConfigured'),
   setupComplete: () => ipcRenderer.invoke('booth:setupComplete'),
   sendTestEmail: ({ to } = {}) => ipcRenderer.invoke('booth:sendTestEmail', { to }),
+  microsoftStatus: () => ipcRenderer.invoke('booth:microsoftStatus'),
+  microsoftSignIn: ({ clientId, tenant } = {}) => ipcRenderer.invoke('booth:microsoftSignIn', { clientId, tenant }),
+  microsoftSignOut: () => ipcRenderer.invoke('booth:microsoftSignOut'),
+  openAdmin: () => ipcRenderer.invoke('booth:openAdmin'),
+  closeAdmin: () => ipcRenderer.invoke('booth:closeAdmin'),
+  quitApp: () => ipcRenderer.invoke('booth:quitApp'),
   onPhotosAdded: (callback) => {
     if (typeof callback !== 'function') throw new TypeError('callback must be a function');
     const listener = (_event, photo) => callback(photo);

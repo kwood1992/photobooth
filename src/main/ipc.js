@@ -11,7 +11,6 @@ const {
   verifyPin,
   writeConfig,
 } = require('./config');
-const { sendTestEmail } = require('./email');
 const { writeConsentKeyword } = require('./metadata');
 const { buildConsentCsv } = require('./export');
 
@@ -144,6 +143,11 @@ function createHandlers({
   onSetupComplete = () => true,
   onConfigChanged = () => {},
   flushOutbox = async () => {},
+  openAdmin = () => {},
+  closeAdmin = () => {},
+  quitApp = () => {},
+  microsoft = null,
+  prepareConfig = (config) => config,
   userDataDir,
 } = {}) {
   async function exportCsv() {
@@ -164,6 +168,18 @@ function createHandlers({
     'booth:flushOutbox': async () => {
       await flushOutbox();
       return { ok: true };
+    },
+    'booth:openAdmin': () => {
+      openAdmin();
+      return true;
+    },
+    'booth:closeAdmin': () => {
+      closeAdmin();
+      return true;
+    },
+    'booth:quitApp': () => {
+      quitApp();
+      return true;
     },
     'booth:resendDelivery': (_event, id, payload) => resendDelivery(store, id, payload),
     'booth:deleteDelivery': (_event, id) => store.deleteDelivery(id),
@@ -194,16 +210,51 @@ function createHandlers({
     'booth:verifyPin': (_event, pin) => verifyPin(pin, getEffectiveConfig(store)),
     'booth:isConfigured': () => isConfigured(getEffectiveConfig(store)),
 
-    // Admin settings screen: verify the current transport without queuing mail.
+    // Admin settings screen: verify the current transport. Test messages go
+    // through the outbox so a failure is visible (and retryable) in the UI.
     // Rejecting an Error keeps the message intact across IPC for the renderer.
     'booth:sendTestEmail': async (_event, payload) => {
       const to = payload && typeof payload === 'object' ? payload.to : payload;
+      const recipient = typeof to === 'string' ? to.trim() : '';
+      if (!isValidEmail(recipient)) throw new Error('A valid recipient email address is required');
       try {
-        await sendTestEmail(getEffectiveConfig(store), to);
-        return { ok: true };
+        // Surface sign-in/token problems before queueing the test.
+        await prepareConfig(getEffectiveConfig(store));
+        const delivery = store.addDelivery({
+          email: recipient,
+          consent: false,
+          consentText: '',
+          photoIds: [],
+          kind: 'test',
+        });
+        await flushOutbox();
+        const result = store.getDelivery(delivery.id) || delivery;
+        return {
+          ok: result.status === 'sent',
+          status: result.status,
+          error: result.lastError,
+          deliveryId: result.id,
+        };
       } catch (err) {
         throw new Error((err && err.message) || String(err));
       }
+    },
+
+    'booth:microsoftStatus': () => {
+      if (!microsoft) throw new Error('Microsoft OAuth is unavailable');
+      return microsoft.status();
+    },
+    'booth:microsoftSignIn': async (_event, payload) => {
+      if (!microsoft) throw new Error('Microsoft OAuth is unavailable');
+      try {
+        return await microsoft.signIn(payload || {});
+      } catch (err) {
+        throw new Error((err && err.message) || String(err));
+      }
+    },
+    'booth:microsoftSignOut': () => {
+      if (!microsoft) throw new Error('Microsoft OAuth is unavailable');
+      return microsoft.signOut();
     },
 
     // The admin renderer calls this once the first-run setup is complete. Main

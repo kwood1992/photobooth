@@ -28,6 +28,7 @@ const confirmCount = document.getElementById('confirm-count');
 const confirmEmail = document.getElementById('confirm-email');
 const confirmBack = document.getElementById('confirm-back');
 const confirmButton = document.getElementById('confirm-button');
+const doneMessage = document.getElementById('done-message');
 const nextGuestButton = document.getElementById('next-guest-button');
 const notice = document.getElementById('notice');
 
@@ -185,6 +186,10 @@ function resetFlow() {
   setState('browse');
 }
 
+function goBack() {
+  setState(guestFlow.backTarget(state));
+}
+
 function toggleSelection(id) {
   if (state !== 'browse' || busy) return;
   if (selected.has(id)) selected.delete(id);
@@ -239,6 +244,7 @@ async function submitDelivery() {
   setConfirmBusy(true);
   try {
     await window.booth.createDelivery(payload);
+    doneMessage.textContent = window.GuestFlow.deliveryStatusMessage({ email: payload.email, config });
     selected.clear();
     emailInput.value = '';
     consentInput.checked = false;
@@ -289,15 +295,22 @@ deliverForm.addEventListener('submit', (event) => {
   event.preventDefault();
   submitDeliver();
 });
-deliverBack.addEventListener('click', () => setState('browse'));
+deliverBack.addEventListener('click', goBack);
 confirmForm.addEventListener('submit', (event) => {
   event.preventDefault();
   submitDelivery();
 });
-confirmBack.addEventListener('click', () => setState('browse'));
+confirmBack.addEventListener('click', goBack);
 nextGuestButton.addEventListener('click', () => {
   resetFlow();
   refreshPhotos();
+});
+document.getElementById('admin-button').addEventListener('click', async () => {
+  try {
+    await window.booth.openAdmin();
+  } catch (err) {
+    console.error('[photobooth] Could not open admin:', err);
+  }
 });
 document.addEventListener('pointerdown', onActivity, { passive: true });
 document.addEventListener('keydown', onActivity);

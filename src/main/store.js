@@ -160,9 +160,12 @@ class Store {
     return this.setPhotoState(id, 'active');
   }
 
-  addDelivery({ email, consent, consentText, photoIds } = {}) {
+  addDelivery({ email, consent, consentText, photoIds, kind } = {}) {
     if (typeof email !== 'string' || !email.trim()) {
       throw new TypeError('delivery.email is required');
+    }
+    if (kind != null && kind !== 'delivery' && kind !== 'test') {
+      throw new TypeError('delivery.kind must be delivery or test');
     }
     if (typeof consent !== 'boolean') {
       throw new TypeError('delivery.consent must be a boolean');
@@ -177,6 +180,7 @@ class Store {
       consent,
       consentText: consentText ?? '',
       photoIds: photoIds ? [...photoIds] : [],
+      kind: kind || 'delivery',
       status: 'queued',
       attemptCount: 0,
       lastError: null,

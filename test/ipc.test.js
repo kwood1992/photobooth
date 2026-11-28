@@ -208,3 +208,80 @@ test('createDelivery rejects photos that are gone or claimed by someone else', (
   assert.equal(store.getPhoto(free.id).state, 'active');
   assert.equal(store.getPhoto(taken.id).claimedBy, 'another-delivery');
 });
+
+test('window control handlers delegate to injected main-process callbacks', (t) => {
+  const calls = [];
+  const handlers = createHandlers({
+    store: createStore(storePath(t)),
+    openAdmin: () => calls.push('open'),
+    closeAdmin: () => calls.push('close'),
+    quitApp: () => calls.push('quit'),
+  });
+
+  assert.equal(handlers['booth:openAdmin'](), true);
+  assert.equal(handlers['booth:closeAdmin'](), true);
+  assert.equal(handlers['booth:quitApp'](), true);
+  assert.deepEqual(calls, ['open', 'close', 'quit']);
+});
+
+test('sendTestEmail handler rejects an invalid recipient', async (t) => {
+  const handlers = createHandlers({ store: createStore(storePath(t)) });
+  await assert.rejects(
+    handlers['booth:sendTestEmail']({}, { to: 'not-an-email' }),
+    /valid recipient/,
+  );
+});
+
+test('sendTestEmail handler queues a test delivery and reports success', async (t) => {
+  const store = createStore(storePath(t));
+  const handlers = createHandlers({
+    store,
+    flushOutbox: async () => {
+      for (const delivery of store.listDeliveries({ status: 'queued' })) {
+        store.updateDelivery(delivery.id, { status: 'sent', sentAt: new Date().toISOString() });
+      }
+    },
+  });
+  const result = await handlers['booth:sendTestEmail']({}, { to: ' owner@example.com ' });
+  assert.equal(result.ok, true);
+  assert.equal(result.status, 'sent');
+  const rows = store.listDeliveries();
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].kind, 'test');
+  assert.equal(rows[0].email, 'owner@example.com');
+  assert.deepEqual(rows[0].photoIds, []);
+});
+
+test('sendTestEmail handler surfaces a failed outbox result', async (t) => {
+  const store = createStore(storePath(t));
+  const handlers = createHandlers({
+    store,
+    flushOutbox: async () => {
+      for (const delivery of store.listDeliveries({ status: 'queued' })) {
+        store.updateDelivery(delivery.id, { status: 'failed', lastError: 'SMTP down' });
+      }
+    },
+  });
+  const result = await handlers['booth:sendTestEmail']({}, { to: 'owner@example.com' });
+  assert.equal(result.ok, false);
+  assert.equal(result.status, 'failed');
+  assert.equal(result.error, 'SMTP down');
+});
+
+test('Microsoft OAuth handlers delegate to the injected manager', (t) => {
+  const handlers = createHandlers({
+    store: createStore(storePath(t)),
+    microsoft: {
+      status: () => ({ ready: false }),
+      signIn: async (payload) => ({ signedInAs: 'someone@hotmail.com', ...payload }),
+      signOut: () => ({ ready: false }),
+    },
+  });
+
+  assert.deepEqual(handlers['booth:microsoftStatus'](), { ready: false });
+  assert.equal(handlers['booth:microsoftSignOut']().ready, false);
+  return handlers['booth:microsoftSignIn'](null, { clientId: 'client-123' }).then((result) => {
+    assert.equal(result.signedInAs, 'someone@hotmail.com');
+    assert.equal(result.clientId, 'client-123');
+  });
+});

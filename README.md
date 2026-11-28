@@ -10,6 +10,40 @@ Images dropped into the watched folder are ingested into the gallery automatical
 
 JPEG, PNG, TIFF, HEIC and WebP files are supported. Duplicate file contents (by SHA-256) are ignored.
 
+## Email setup (recommended)
+
+Use **Gmail** with an App Password: enable 2-Step Verification on the Google account, then create a 16-character App Password at `myaccount.google.com/apppasswords` and paste it into the admin panel's SMTP password field. Use the full Gmail address as the SMTP user. A normal Google sign-in password will be rejected.
+
+If that page says **“The setting that you are looking for is not available for your account”**, add a phone number or authenticator app under 2-Step Verification — a passkey or security key on its own does not qualify, even though Google reports 2-Step Verification as on. Confirm you are signed into the same Gmail address you are configuring, wait a few minutes, then reload the App Passwords page. The admin panel's Email tab shows this same guidance under **Setup guide: Gmail**.
+
+## Microsoft OAuth (personal and work)
+
+Select **Microsoft OAuth (personal / work)** in the admin Email panel. It signs in through Microsoft Entra with PKCE and sends using SASL XOAUTH2 — no SMTP password is stored.
+
+One-time setup in the [Microsoft Entra admin centre](https://entra.microsoft.com):
+
+1. Create an **App registration** named `Santa Photo Booth`. For supported account types choose **Accounts in any organizational directory and personal Microsoft accounts** so both Hotmail/Outlook.com and Microsoft 365 mailboxes can sign in.
+2. Under **Authentication → Add a platform → Mobile and desktop applications**, add redirect URI `http://localhost/callback`. The app listens on a random local port; Microsoft ignores the port when matching localhost.
+3. Under **API permissions → Add a permission → APIs my organization uses → Office 365 Exchange Online → Delegated permissions**, add `SMTP.Send`. `offline_access` is requested automatically so the sign-in survives restarts. Work tenants may require an administrator to grant consent.
+4. Paste the **Application (client) ID** into the admin field. Leave **Tenant** as `common`.
+5. Click **Sign in with Microsoft**, approve in the browser, then **Save changes** and **Send test email**.
+
+The app automatically chooses `smtp-mail.outlook.com` for personal Hotmail/Live/Outlook.com addresses and `smtp.office365.com` for Microsoft 365 addresses (both port 587 / STARTTLS). Access and refresh tokens are encrypted with the OS keychain where available; if no keychain is unlocked, the admin panel warns that they are only base64-obfuscated. Tokens refresh silently and are never written to `booth.json`.
+
+Basic-password SMTP for Microsoft accounts is not supported by this build: Microsoft disables it for personal accounts and is retiring it in Microsoft 365. If a mailbox has SMTP AUTH disabled by policy, use another sending provider.
+
+## Email body template
+
+The Email tab has a **Body format** choice: **Plain text** (default) or **HTML**. Both use the same template with `{{email}}`, `{{name}}`, `{{count}}`, `{{photoCount}}` and `{{date}}` tokens; unknown tokens become empty. `{{name}}` is empty because the kiosk does not ask guests for a name.
+
+HTML templates can use ordinary markup such as `<p>`, `<br>` and `<strong>`. Token values are escaped so guest-supplied text cannot inject markup, and a plain-text alternative is generated automatically for text-only clients. **Send test email** asks for confirmation, saves the current settings, then queues a test message using the template with sample values. The result appears in the Outbox tab (labelled `test`), where failures can be retried with **Resend**.
+
+## Retries and rate limits
+
+Failed deliveries retry after **5 → 10 → 15 → 30 → 60 minutes**, with 60 minutes used for every later attempt. Admin → Delivery has **Retry delays (minutes)** to change that list (comma separated) and **Rate-limit fallback (minutes)**. Changes take effect without restarting.
+
+If the SMTP server reports throttling (for example `421 4.7.0`, `450`, `452`, “too many messages” or “rate limit”), the app parses a stated duration such as `try again in 5 minutes` or `Retry-After: 120` and pauses **all** sending until then. If no duration is given it uses the fallback (15 minutes by default). **Resend** in the Outbox tab retries a failed message immediately.
+
 ## Packaging & release
 
 Electron Builder packages the app from `build/icon.png` (512×512 PNG; it converts it to
