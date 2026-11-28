@@ -20,6 +20,10 @@ Build locally:
 
 - `npm run dist` — distributables for the current host (macOS `.dmg`/`.zip`, Windows NSIS installer
   **and** a standalone portable `.exe` that needs no installation, Linux `.AppImage`/`.deb`)
+
+The portable `.exe` keeps its settings, photo index and email queue in a `photobooth-data`
+folder beside the executable (so they survive a restart and travel with it). Auto-launch at
+login is skipped in portable mode.
 - `npm run dist:mac`, `npm run dist:win`, `npm run dist:linux` — one platform only
 - `npm run dist:dir` — fast unpacked build for a smoke check
 

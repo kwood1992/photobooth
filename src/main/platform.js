@@ -18,6 +18,26 @@ const AUTOSTART_PATH = path.join(os.homedir(), '.config', 'autostart', 'photoboo
 let powerSaveId = null;
 let caffeinate = null;
 
+// electron-builder's Windows portable target injects this at launch. Redirect
+// userData next to the exe so config, the photo index and the email outbox
+// travel with the portable app instead of being stranded in %APPDATA%.
+function isPortable() {
+  return Boolean(process.env.PORTABLE_EXECUTABLE_DIR);
+}
+
+function setupPortableMode() {
+  if (!isPortable()) return null;
+  const userData = path.join(process.env.PORTABLE_EXECUTABLE_DIR, 'photobooth-data');
+  try {
+    fs.mkdirSync(userData, { recursive: true });
+    app.setPath('userData', userData);
+    return userData;
+  } catch (err) {
+    console.warn(`[photobooth] Could not enable portable data storage: ${err.message}`);
+    return null;
+  }
+}
+
 function hideDockAndMenuBar() {
   if (!isMac || !app.dock) return;
   // Hiding the Dock also stops the usual ⌘Tab app switching on macOS. That is
@@ -44,6 +64,13 @@ function desktopEntry() {
 }
 
 function setAutoLaunch(enabled) {
+  // A portable exe is extracted to a different temp folder on each launch, so
+  // a login item would point at a stale path. Skip it rather than break login.
+  if (isPortable()) {
+    console.warn('[photobooth] Auto-launch is unavailable in portable mode; skipped.');
+    return;
+  }
+
   if (isMac || isWindows) {
     try {
       app.setLoginItemSettings({ openAtLogin: Boolean(enabled), openAsHidden: true });
@@ -118,6 +145,8 @@ module.exports = {
   isMac,
   isWindows,
   isLinux,
+  isPortable,
+  setupPortableMode,
   hideDockAndMenuBar,
   setAutoLaunch,
   startKeepAwake,

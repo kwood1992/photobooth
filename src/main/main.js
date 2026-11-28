@@ -14,11 +14,16 @@ const { buildTransport, renderBody, resolveSmtp, sendMessage } = require('./emai
 const { createWatcher, resolveWatchedFolder } = require('./watcher');
 const { createKioskWindow, createAdminWindow } = require('./windows');
 const {
+  setupPortableMode,
   hideDockAndMenuBar,
   setAutoLaunch,
   startKeepAwake,
   stopKeepAwake,
 } = require('./platform');
+
+// Portable Windows builds keep their data beside the exe. Must run before the
+// store is created in whenReady().
+setupPortableMode();
 
 // Must be called before app.whenReady(). A privileged, standard scheme lets
 // the sandboxed renderer use <img src="photobooth://photo/<id>"> while still
