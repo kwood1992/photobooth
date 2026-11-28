@@ -1,0 +1,9 @@
+body {
+  margin: 0;
+  padding: 24px;
+  background: #f5f5f5;
+  color: #20242c;
+  font-family: system-ui, sans-serif;
+}
+
+h1 { margin-top: 0; }
