@@ -15,9 +15,9 @@ const { createWatcher, resolveWatchedFolder } = require('./watcher');
 const { createOAuthStore } = require('./oauth-store');
 const { createOAuthManager } = require('./oauth-manager');
 const { createKioskWindow, createAdminWindow } = require('./windows');
+const { completeSetup } = require('./setup');
 const {
   setupPortableMode,
-  hideDockAndMenuBar,
   setAutoLaunch,
   startKeepAwake,
   stopKeepAwake,
@@ -112,7 +112,9 @@ function startKiosk() {
   kioskWindow = createKioskWindow(resolveKioskDisplay(getEffectiveConfig(store)));
   blockKioskShortcuts(kioskWindow);
   kioskWindow.on('closed', () => { kioskWindow = null; });
-  hideDockAndMenuBar();
+  // Native kiosk mode hides the Dock and menu bar itself. Calling
+  // app.dock.hide() here changes the macOS activation policy mid-transition
+  // and can leave the menu bar black with no visible kiosk window.
   startKeepAwake();
   startWatcher();
   startOutbox();
@@ -153,11 +155,11 @@ function handleConfigChanged(next, previous) {
 }
 
 function finishSetup() {
-  if (!store || !isConfigured(getEffectiveConfig(store))) return false;
-  startKiosk();
-  // The setup/admin window must not survive into the guest-facing kiosk.
-  closeAdmin();
-  return true;
+  return completeSetup({
+    configured: Boolean(store && isConfigured(getEffectiveConfig(store))),
+    startKiosk,
+    closeAdmin,
+  });
 }
 
 // Maps photobooth://photo/<id> to the file recorded in the store. The id is
