@@ -81,8 +81,11 @@
               <h2>General</h2>
               <div class="field">
                 <label for="watched-folder">Watched folder</label>
-                <input id="watched-folder" data-path="watchedFolder" type="text" placeholder="/path/to/Photobooth" />
-                <p class="hint">New images in this folder are added to the kiosk gallery.</p>
+                <div class="folder-picker">
+                  <input id="watched-folder" data-path="watchedFolder" type="text" placeholder="/path/to/Photobooth" />
+                  <button type="button" class="secondary" id="watched-folder-btn">Browse…</button>
+                </div>
+                <p class="hint">New images in this folder are added to the kiosk gallery. Save to apply a change.</p>
               </div>
               <div class="field">
                 <label for="display">Display</label>

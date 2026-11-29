@@ -333,6 +333,7 @@ if (!app.requestSingleInstanceLock()) {
         quitApp: () => app.quit(),
         microsoft: oauthManager,
         prepareConfig: (config) => (oauthManager ? oauthManager.prepare(config) : config),
+        getFolderDialogParent: () => adminWindow,
       });
       registerPhotoProtocol();
       registerAdminShortcut();

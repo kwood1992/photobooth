@@ -15,6 +15,7 @@ contextBridge.exposeInMainWorld('booth', {
   exportCsv: () => ipcRenderer.invoke('booth:exportCsv'),
   clearEvent: () => ipcRenderer.invoke('booth:clearEvent'),
   getConfig: () => ipcRenderer.invoke('booth:getConfig'),
+  pickFolder: (defaultPath) => ipcRenderer.invoke('booth:pickFolder', defaultPath),
   setConfig: (patch) => ipcRenderer.invoke('booth:setConfig', patch),
   setPin: (pin) => ipcRenderer.invoke('booth:setPin', pin),
   verifyPin: (pin) => ipcRenderer.invoke('booth:verifyPin', pin),

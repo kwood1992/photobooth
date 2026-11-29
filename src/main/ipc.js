@@ -2,7 +2,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
-const { app, ipcMain } = require('electron');
+const { app, dialog, ipcMain } = require('electron');
 const {
   applyConfigPatch,
   getEffectiveConfig,
@@ -136,6 +136,30 @@ function resolveUserDataDir(userDataDir) {
   throw new Error('userData directory is unavailable');
 }
 
+// Native folder chooser. Kept separate from registerIpc so tests can supply a
+// fake dialog; cancellation resolves to null rather than throwing.
+async function chooseFolder({ defaultPath, parentWindow } = {}, electronDialog = dialog) {
+  if (!electronDialog || typeof electronDialog.showOpenDialog !== 'function') {
+    throw new Error('Folder picker is unavailable');
+  }
+  const options = {
+    title: 'Choose the photo folder',
+    properties: ['openDirectory', 'createDirectory'],
+  };
+  if (typeof defaultPath === 'string' && defaultPath.trim()) {
+    options.defaultPath = defaultPath.trim();
+  }
+  // Parent the dialog to the admin window so its sheet appears above the
+  // fullscreen kiosk on macOS and behind nothing on Windows/Linux.
+  const result = parentWindow && !parentWindow.isDestroyed()
+    ? await electronDialog.showOpenDialog(parentWindow, options)
+    : await electronDialog.showOpenDialog(options);
+  if (result.canceled || !Array.isArray(result.filePaths) || result.filePaths.length === 0) {
+    return null;
+  }
+  return result.filePaths[0];
+}
+
 // Handler bodies live here so they can be exercised with a fake store under
 // node:test; registerIpc only binds them to Electron's ipcMain.
 function createHandlers({
@@ -148,6 +172,8 @@ function createHandlers({
   quitApp = () => {},
   microsoft = null,
   prepareConfig = (config) => config,
+  pickFolder = chooseFolder,
+  getFolderDialogParent = () => null,
   userDataDir,
 } = {}) {
   async function exportCsv() {
@@ -191,6 +217,11 @@ function createHandlers({
     },
 
     'booth:getConfig': () => getEffectiveConfig(store),
+
+    'booth:pickFolder': (_event, defaultPath) => pickFolder({
+      defaultPath,
+      parentWindow: getFolderDialogParent(),
+    }),
 
     'booth:setConfig': (_event, patch) => {
       const previous = getEffectiveConfig(store);
@@ -278,6 +309,7 @@ function registerIpc(options = {}) {
 module.exports = {
   registerIpc,
   createHandlers,
+  chooseFolder,
   applyConsentKeywords,
   exportConsentCsv,
   resendDelivery,

@@ -24,6 +24,15 @@ test('integer number inputs use an integer step base', () => {
   }
 });
 
+test('watched folder has a browse button next to its input', () => {
+  assert.match(html, /id="watched-folder"[^>]*data-path="watchedFolder"[^>]*type="text"/);
+  assert.match(html, /<button(?=[^>]*id="watched-folder-btn")(?=[^>]*type="button")[^>]*>Browse/);
+  const row = /<div class="folder-picker">([\s\S]*?)<\/div>/.exec(html);
+  assert.ok(row, 'folder picker row exists');
+  assert.match(row[1], /id="watched-folder"/);
+  assert.match(row[1], /id="watched-folder-btn"/);
+});
+
 test('admin has lock and exit controls, kiosk has an admin button', () => {
   const adminHtml = html;
   assert.match(adminHtml, /id="lock-btn"/);

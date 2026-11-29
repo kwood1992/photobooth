@@ -11,6 +11,7 @@ const {
   normalizeDeliveryInput,
   createDelivery,
   createHandlers,
+  chooseFolder,
   applyConsentKeywords,
 } = require('../src/main/ipc');
 const { createStore } = require('../src/main/store');
@@ -266,6 +267,68 @@ test('sendTestEmail handler surfaces a failed outbox result', async (t) => {
   assert.equal(result.ok, false);
   assert.equal(result.status, 'failed');
   assert.equal(result.error, 'SMTP down');
+});
+
+test('chooseFolder returns the selected directory and seeds the current path', async () => {
+  const calls = [];
+  const folder = await chooseFolder(
+    { defaultPath: ' /photos ' },
+    {
+      showOpenDialog: async (options) => {
+        calls.push(options);
+        return { canceled: false, filePaths: ['/photos/santa'] };
+      },
+    },
+  );
+
+  assert.equal(folder, '/photos/santa');
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].defaultPath, '/photos');
+  assert.ok(calls[0].properties.includes('openDirectory'));
+});
+
+test('chooseFolder parents the dialog to the admin window', async () => {
+  const adminWindow = { isDestroyed: () => false };
+  const calls = [];
+  await chooseFolder(
+    { parentWindow: adminWindow },
+    {
+      showOpenDialog: async (...args) => {
+        calls.push(args);
+        return { canceled: false, filePaths: ['/photos'] };
+      },
+    },
+  );
+
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0][0], adminWindow);
+  assert.equal(calls[0][1].title, 'Choose the photo folder');
+});
+
+test('chooseFolder resolves to null when the dialog is cancelled', async () => {
+  const folder = await chooseFolder({}, {
+    showOpenDialog: async () => ({ canceled: true, filePaths: [] }),
+  });
+  assert.equal(folder, null);
+});
+
+test('chooseFolder rejects when no native dialog is available', async () => {
+  await assert.rejects(chooseFolder({}, null), /Folder picker is unavailable/);
+});
+
+test('booth:pickFolder delegates to the injected folder picker', async (t) => {
+  const args = [];
+  const handlers = createHandlers({
+    store: createStore(storePath(t)),
+    pickFolder: async (options) => {
+      args.push(options);
+      return '/photos/santa';
+    },
+    getFolderDialogParent: () => ({ id: 'admin' }),
+  });
+
+  assert.equal(await handlers['booth:pickFolder']({}, '/photos'), '/photos/santa');
+  assert.deepEqual(args, [{ defaultPath: '/photos', parentWindow: { id: 'admin' } }]);
 });
 
 test('Microsoft OAuth handlers delegate to the injected manager', (t) => {

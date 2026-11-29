@@ -18,6 +18,8 @@ const microsoftSignInButton = document.getElementById('microsoft-signin-btn');
 const microsoftSignOutButton = document.getElementById('microsoft-signout-btn');
 const smtpPasswordField = document.getElementById('smtp-pass').closest('.field');
 const smtpRegionField = document.getElementById('smtp-region-field');
+const watchedFolderInput = document.getElementById('watched-folder');
+const watchedFolderButton = document.getElementById('watched-folder-btn');
 const testEmailTo = document.getElementById('test-email-to');
 const sendTestButton = document.getElementById('send-test-btn');
 const settingsMounts = {
@@ -237,6 +239,17 @@ function collectConfigPatch() {
 function validatePin(pin, confirmation, label = 'PIN') {
   if (pin.length < 4) throw new Error(`${label} must be at least 4 characters`);
   if (pin !== confirmation) throw new Error(`${label} and confirmation do not match`);
+}
+
+async function pickWatchedFolder() {
+  try {
+    const folder = await bridge().pickFolder(watchedFolderInput.value.trim());
+    if (!folder) return; // The user cancelled the native dialog.
+    watchedFolderInput.value = folder;
+    setStatus(`Watched folder set to ${folder}. Save to apply.`, 'ok');
+  } catch (err) {
+    setStatus(`Could not choose folder: ${err.message}`, 'error');
+  }
 }
 
 async function saveSettings() {
@@ -626,6 +639,7 @@ document.getElementById('exit-btn').addEventListener('click', async () => {
   }
 });
 document.getElementById('save-btn').addEventListener('click', saveSettings);
+watchedFolderButton.addEventListener('click', pickWatchedFolder);
 sendTestButton.addEventListener('click', sendTest);
 document.getElementById('change-pin-btn').addEventListener('click', changePin);
 document.getElementById('photos-refresh').addEventListener('click', refreshPhotos);
