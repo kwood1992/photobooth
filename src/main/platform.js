@@ -38,17 +38,6 @@ function setupPortableMode() {
   }
 }
 
-function hideDockAndMenuBar() {
-  if (!isMac || !app.dock) return;
-  // Hiding the Dock also stops the usual ⌘Tab app switching on macOS. That is
-  // acceptable here: this is a soft kiosk, not a security boundary.
-  try {
-    app.dock.hide();
-  } catch (err) {
-    console.warn(`[photobooth] Could not hide dock: ${err.message}`);
-  }
-}
-
 function desktopEntry() {
   // Desktop Entry spec quotes values containing spaces; JSON.stringify gives
   // us a correctly escaped, double-quoted Exec value.
@@ -147,7 +136,6 @@ module.exports = {
   isLinux,
   isPortable,
   setupPortableMode,
-  hideDockAndMenuBar,
   setAutoLaunch,
   startKeepAwake,
   stopKeepAwake,

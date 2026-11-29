@@ -232,6 +232,10 @@ code {
 
 .field textarea { resize: vertical; }
 
+.folder-picker { display: flex; gap: 8px; align-items: flex-start; }
+.folder-picker input[type="text"] { flex: 1 1 auto; width: auto; min-width: 0; }
+.folder-picker button { flex: 0 0 auto; padding: 9px 14px; white-space: nowrap; }
+
 .field input:focus,
 .field select:focus,
 .field textarea:focus {

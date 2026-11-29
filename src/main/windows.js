@@ -7,6 +7,12 @@ const PRELOAD_PATH = path.join(__dirname, '..', 'preload', 'preload.js');
 const KIOSK_HTML = path.join(__dirname, '..', 'renderer', 'kiosk', 'index.html');
 const ADMIN_HTML = path.join(__dirname, '..', 'renderer', 'admin', 'index.html');
 
+// macOS starts an asynchronous fullscreen transition when kiosk is entered.
+// Give the window a moment to land on screen before asking macOS to kiosk it;
+// entering during the same tick as window creation can leave a black menu bar
+// with no visible kiosk (especially on the first-run setup path).
+const MAC_KIOSK_DELAY_MS = 100;
+
 // Accepts either a screen display ({ bounds, workArea, id }) or a plain
 // bounds object ({ x, y, width, height }) so the kiosk can be placed on a
 // chosen monitor before it goes fullscreen.
@@ -19,12 +25,19 @@ function kioskBounds(target) {
   return { x, y, width, height };
 }
 
-function createKioskWindow(targetDisplay) {
+function createKioskWindow(targetDisplay, {
+  platform = process.platform,
+  BrowserWindow: WindowClass = BrowserWindow,
+  schedule = setTimeout,
+} = {}) {
   const bounds = kioskBounds(targetDisplay);
-  const win = new BrowserWindow({
+  const isMac = platform === 'darwin';
+  const win = new WindowClass({
     ...(bounds || {}),
-    fullscreen: true,
-    kiosk: true,
+    // On macOS, kiosk performs its own fullscreen transition. Setting both
+    // flags at construction queues two transitions and can strand the window
+    // off the active Space.
+    ...(isMac ? { show: false } : { fullscreen: true, kiosk: true }),
     frame: false,
     autoHideMenuBar: true,
     backgroundColor: '#101522',
@@ -35,6 +48,24 @@ function createKioskWindow(targetDisplay) {
       sandbox: true,
     },
   });
+
+  if (isMac) {
+    win.once('ready-to-show', () => {
+      if (win.isDestroyed()) return;
+      win.show();
+      win.focus();
+      schedule(() => {
+        if (win.isDestroyed()) return;
+        win.setKiosk(true);
+        win.focus();
+      }, MAC_KIOSK_DELAY_MS);
+    });
+    // The fullscreen transition is async; refocus once it has completed.
+    win.once('enter-full-screen', () => {
+      if (!win.isDestroyed()) win.focus();
+    });
+  }
+
   win.loadFile(KIOSK_HTML);
   return win;
 }
