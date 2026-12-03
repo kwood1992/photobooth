@@ -43,6 +43,14 @@ class FakeBrowserWindow {
   setKiosk(flag) {
     this.calls.push(`setKiosk:${flag}`);
   }
+
+  setAlwaysOnTop(flag, level) {
+    this.calls.push(`setAlwaysOnTop:${flag}:${level || ''}`);
+  }
+
+  setVisibleOnAllWorkspaces(visible, options) {
+    this.calls.push(`setVisibleOnAllWorkspaces:${visible}:${JSON.stringify(options || {})}`);
+  }
 }
 
 const originalLoad = Module._load;
@@ -124,4 +132,29 @@ test('invalid bounds fall back to Electron defaults', () => {
     platform: 'win32',
   });
   assert.equal(win.options.x, undefined);
+});
+
+test('macOS admin window stays hidden until ready and floats above the kiosk', () => {
+  reset();
+  const win = windows.createAdminWindow({ platform: 'darwin' });
+
+  // Created hidden so it cannot appear on a different Space and be missed.
+  assert.equal(win.options.show, false);
+  assert.equal(win.options.alwaysOnTop, true);
+  assert.equal(win.options.fullscreenable, false);
+  assert.ok(win.calls.includes('setAlwaysOnTop:true:screen-saver'));
+  assert.ok(win.calls.some((call) => call.startsWith('setVisibleOnAllWorkspaces:true:')));
+  assert.ok(!win.calls.includes('show'));
+
+  win.emit('ready-to-show');
+  assert.ok(win.calls.includes('show'));
+  assert.ok(win.calls.includes('focus'));
+});
+
+test('non-Mac admin window skips the macOS Space options', () => {
+  reset();
+  const win = windows.createAdminWindow({ platform: 'win32' });
+
+  assert.ok(!win.calls.some((call) => call.startsWith('setAlwaysOnTop')));
+  assert.ok(!win.calls.some((call) => call.startsWith('setVisibleOnAllWorkspaces')));
 });

@@ -46,6 +46,18 @@ test('addPhoto assigns id, active state and createdAt', (t) => {
   assert.throws(() => store.addPhoto({}), /filename is required/);
 });
 
+test('updatePhotoHash persists a new hash and validates it', (t) => {
+  const filePath = storePath(t);
+  const store = createStore(filePath);
+  const photo = store.addPhoto({ filename: 'santa-01.jpg', path: '/photos/santa-01.jpg', hash: 'old' });
+
+  const updated = store.updatePhotoHash(photo.id, 'new');
+  assert.equal(updated.hash, 'new');
+  assert.equal(createStore(filePath).getPhoto(photo.id).hash, 'new');
+  assert.throws(() => store.updatePhotoHash(photo.id, ''), /photo\.hash/);
+  assert.throws(() => store.updatePhotoHash('missing', 'new'), /Photo not found/);
+});
+
 test('photos and deliveries round-trip through disk atomically', (t) => {
   const filePath = storePath(t);
   const store = createStore(filePath);

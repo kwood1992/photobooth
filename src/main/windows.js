@@ -40,6 +40,9 @@ function createKioskWindow(targetDisplay, {
     ...(isMac ? { show: false } : { fullscreen: true, kiosk: true }),
     frame: false,
     autoHideMenuBar: true,
+    // Keep the kiosk out of the Mission Control overview. Mission Control
+    // itself is a system gesture; Electron cannot disable it.
+    hiddenInMissionControl: true,
     backgroundColor: '#101522',
     webPreferences: {
       preload: PRELOAD_PATH,
@@ -70,11 +73,19 @@ function createKioskWindow(targetDisplay, {
   return win;
 }
 
-function createAdminWindow() {
-  const win = new BrowserWindow({
+function createAdminWindow({
+  platform = process.platform,
+  BrowserWindow: WindowClass = BrowserWindow,
+} = {}) {
+  const isMac = platform === 'darwin';
+  const win = new WindowClass({
     width: 1100,
     height: 760,
     title: 'Photobooth Admin',
+    // Show explicitly once the page is ready so the window cannot be created
+    // on a different Space and stay invisible behind the fullscreen kiosk.
+    show: false,
+    fullscreenable: false,
     // The kiosk is fullscreen; the admin window must be able to sit above it.
     alwaysOnTop: true,
     webPreferences: {
@@ -83,6 +94,22 @@ function createAdminWindow() {
       nodeIntegration: false,
       sandbox: true,
     },
+  });
+
+  if (isMac) {
+    // Float above the kiosk's fullscreen Space and follow the user if they
+    // switch Spaces. skipTransformProcessType avoids Electron toggling the
+    // process back to a regular app (which would reveal the Dock and menu bar).
+    win.setAlwaysOnTop(true, 'screen-saver');
+    win.setVisibleOnAllWorkspaces(true, {
+      visibleOnFullScreen: true,
+      skipTransformProcessType: true,
+    });
+  }
+
+  win.once('ready-to-show', () => {
+    win.show();
+    win.focus();
   });
   win.loadFile(ADMIN_HTML);
   return win;

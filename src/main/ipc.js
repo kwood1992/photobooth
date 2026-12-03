@@ -87,7 +87,7 @@ function createDelivery(store, payload) {
 }
 
 // Consent metadata is a side effect of delivery, never a reason to fail one:
-// a read-only watched folder or a malformed third-party sidecar is logged.
+// a read-only watched folder or malformed third-party metadata is logged.
 function applyConsentKeywords(store, delivery, { writer = writeConsentKeyword, logger = console } = {}) {
   const config = getEffectiveConfig(store).consent || {};
   if (config.writeKeyword !== true) return;
@@ -95,7 +95,14 @@ function applyConsentKeywords(store, delivery, { writer = writeConsentKeyword, l
     const photo = store.getPhoto(photoId);
     if (!photo) continue;
     try {
-      writer(photo.path, delivery.consent);
+      const result = writer(photo.path, delivery.consent);
+      // Embedding XMP changes a JPEG's bytes; keep the store's dedupe hash in
+      // sync so a watcher restart does not ingest the same photo again.
+      if (result && typeof result === 'object'
+          && typeof result.photoHash === 'string'
+          && typeof store.updatePhotoHash === 'function') {
+        store.updatePhotoHash(photo.id, result.photoHash);
+      }
     } catch (err) {
       const log = logger && (logger.warn || logger.log);
       const message = (err && err.message) || String(err);

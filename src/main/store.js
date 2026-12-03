@@ -160,6 +160,18 @@ class Store {
     return this.setPhotoState(id, 'active');
   }
 
+  // Writing XMP into a JPEG changes its bytes, so the stored hash must follow
+  // or the watcher would treat the file as a new photo after a restart.
+  updatePhotoHash(id, hash) {
+    if (typeof hash !== 'string' || !hash.trim()) {
+      throw new TypeError('photo.hash must be a non-empty string');
+    }
+    const photo = this._findPhoto(id);
+    photo.hash = hash;
+    this.save();
+    return this._copy(photo);
+  }
+
   addDelivery({ email, consent, consentText, photoIds, kind } = {}) {
     if (typeof email !== 'string' || !email.trim()) {
       throw new TypeError('delivery.email is required');

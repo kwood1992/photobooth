@@ -173,7 +173,7 @@ test('consent keywords are written on delivery and sidecar errors are non-fatal'
     email: 'family@example.com', consent: true, photoIds: [photo.id],
   });
   assert.equal(delivery.status, 'queued');
-  assert.match(fs.readFileSync(`${photoPath}.xmp`, 'utf8'), /Consent=Yes/);
+  assert.match(fs.readFileSync(path.join(dir, 'santa.xmp'), 'utf8'), /Consent=Yes/);
 
   const written = [];
   store.setConfig({ consent: { writeKeyword: false } });
@@ -189,6 +189,24 @@ test('consent keywords are written on delivery and sidecar errors are non-fatal'
   assert.doesNotThrow(() => applyConsentKeywords(store, delivery, {
     writer: () => { throw new Error('read-only volume'); }, logger,
   }));
+});
+
+test('applyConsentKeywords updates the stored hash after embedding metadata', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'photobooth-consent-hash-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const store = createStore(path.join(dir, 'booth.json'));
+  store.setConfig({ consent: { writeKeyword: true } });
+  const photo = store.addPhoto({
+    filename: 'santa.jpg', path: path.join(dir, 'santa.jpg'), hash: 'old-hash',
+  });
+  const delivery = store.addDelivery({
+    email: 'family@example.com', consent: true, photoIds: [photo.id],
+  });
+
+  applyConsentKeywords(store, delivery, {
+    writer: () => ({ sidecarPath: path.join(dir, 'santa.xmp'), photoHash: 'new-hash' }),
+  });
+  assert.equal(store.getPhoto(photo.id).hash, 'new-hash');
 });
 
 test('createDelivery rejects photos that are gone or claimed by someone else', (t) => {

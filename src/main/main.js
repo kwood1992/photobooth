@@ -46,6 +46,18 @@ let oauthManager = null;
 let kioskStarted = false;
 let registeredShortcut = null;
 
+// macOS Mission Control has no public per-app off switch. Claiming its default
+// keyboard shortcuts is best effort: registration fails on some systems, and
+// trackpad gestures are always handled by the OS, not by Electron.
+const MISSION_CONTROL_SHORTCUTS = [
+  'F3',
+  'Control+Up',
+  'Control+Down',
+  'Control+Left',
+  'Control+Right',
+];
+const claimedMissionControlShortcuts = new Set();
+
 // Soft kiosk: intercept exit-style shortcuts only in the kiosk window. The
 // admin window (and its ⌥⌘A shortcut) stays fully functional. OS-level key
 // combinations such as macOS ⌘Tab may still be claimed by the window manager;
@@ -75,7 +87,17 @@ function resolveKioskDisplay(config) {
 function focusWindow(window) {
   if (!window || window.isDestroyed()) return;
   if (window.isMinimized()) window.restore();
+  if (!window.isVisible()) window.show();
   window.focus();
+  // Bring the app itself forward too. Without this the admin window can be
+  // created on another Space and only become visible after the user swipes.
+  if (process.platform === 'darwin' && typeof app.focus === 'function') {
+    try {
+      app.focus({ steal: true });
+    } catch (err) {
+      console.warn(`[photobooth] Could not focus app: ${err.message}`);
+    }
+  }
 }
 
 function focusKiosk() {
@@ -89,6 +111,39 @@ function openAdmin() {
   }
   adminWindow = createAdminWindow();
   adminWindow.on('closed', () => { adminWindow = null; });
+  adminWindow.once('ready-to-show', () => focusWindow(adminWindow));
+}
+
+function claimMissionControlShortcuts() {
+  if (process.platform !== 'darwin') return;
+  // Swallow the shortcut and keep the kiosk in front, but never steal focus
+  // away from an open admin window.
+  const swallow = () => {
+    if (!adminWindow) focusKiosk();
+  };
+  for (const shortcut of MISSION_CONTROL_SHORTCUTS) {
+    if (claimedMissionControlShortcuts.has(shortcut)) continue;
+    try {
+      if (globalShortcut.register(shortcut, swallow)) {
+        claimedMissionControlShortcuts.add(shortcut);
+      } else {
+        console.warn(`[photobooth] Could not claim ${shortcut}; Mission Control may still open.`);
+      }
+    } catch (err) {
+      console.warn(`[photobooth] Could not claim ${shortcut}: ${err.message}`);
+    }
+  }
+}
+
+function releaseMissionControlShortcuts() {
+  for (const shortcut of claimedMissionControlShortcuts) {
+    try {
+      globalShortcut.unregister(shortcut);
+    } catch (err) {
+      console.warn(`[photobooth] Could not release ${shortcut}: ${err.message}`);
+    }
+  }
+  claimedMissionControlShortcuts.clear();
 }
 
 // Destroy rather than hide: a hidden admin window still shows up in Alt+Tab
@@ -111,10 +166,15 @@ function startKiosk() {
   kioskStarted = true;
   kioskWindow = createKioskWindow(resolveKioskDisplay(getEffectiveConfig(store)));
   blockKioskShortcuts(kioskWindow);
-  kioskWindow.on('closed', () => { kioskWindow = null; });
-  // Native kiosk mode hides the Dock and menu bar itself. Calling
-  // app.dock.hide() here changes the macOS activation policy mid-transition
-  // and can leave the menu bar black with no visible kiosk window.
+  kioskWindow.on('closed', () => {
+    kioskWindow = null;
+    releaseMissionControlShortcuts();
+  });
+  // Native kiosk mode hides the Dock and menu bar itself; hiding the Dock
+  // manually changes the macOS activation policy mid-transition and can leave
+  // the menu bar black with no visible kiosk window. Mission Control has no
+  // per-app off switch, so its shortcuts are claimed best-effort instead.
+  claimMissionControlShortcuts();
   startKeepAwake();
   startWatcher();
   startOutbox();
@@ -365,6 +425,7 @@ app.on('before-quit', () => {
 app.on('will-quit', () => {
   if (outbox) outbox.stop();
   outbox = null;
+  releaseMissionControlShortcuts();
   globalShortcut.unregisterAll();
   registeredShortcut = null;
   stopKeepAwake();

@@ -10,6 +10,54 @@ Images dropped into the watched folder are ingested into the gallery automatical
 
 JPEG, PNG, TIFF, HEIC and WebP files are supported. Duplicate file contents (by SHA-256) are ignored.
 
+## Consent metadata
+
+When **Consent → Write keyword to photo** is enabled, each delivered photo gets a
+`Consent=Yes` or `Consent=No` keyword in its XMP metadata:
+
+- **JPEG**: the XMP packet is embedded in the JPEG's APP1 segment, so Lightroom Classic
+  and other editors show the keyword directly. The file bytes change, and the stored
+  SHA-256 is updated so the watcher does not ingest the same photo again.
+- **Other formats**: a standard `<name>.xmp` sidecar is written next to the photo. The
+  old `<photo>.jpg.xmp` name is still read and migrated to the standard name.
+
+Only the `Consent=` keyword is replaced; unrelated XMP keywords and properties are
+preserved.
+
+## macOS kiosk notes
+
+- The admin window opens above the fullscreen kiosk and on every Space, so the admin
+  shortcut (default `⌥⌘A`) shows it immediately instead of requiring a Space swipe.
+- Native kiosk mode hides the Dock and the menu bar while the kiosk is on screen, and the
+  kiosk window is hidden from the Mission Control overview. `⌘Tab` still switches apps;
+  an unattended Mac should use Single App Mode or Guided Access (see below).
+- F3 and the `Control`+arrow Mission Control/Space shortcuts are claimed while the kiosk
+  runs when macOS allows it; registration can fail on some systems.
+- Trackpad Space/Mission Control gestures and Mission Control itself are system features
+  that an Electron app cannot disable. For an unattended Mac, turn off **System Settings
+  → Trackpad → More Gestures → Mission Control** and **Swipe between full-screen
+  applications**, or run the Mac in Single App Mode via MDM/Guided Access.
+
+## macOS installation (unsigned builds)
+
+If macOS says **“Santa Photo Booth is damaged and can’t be opened”** on an Apple-silicon
+Mac, the download is usually intact — the quarantine flag is set on an unsigned build.
+After dragging the app to `/Applications`, run:
+
+```sh
+xattr -cr "/Applications/Santa Photo Booth.app"
+```
+
+Then open the app again. `-c` clears the extended attributes (including
+`com.apple.quarantine`) and `-r` applies it to the whole app bundle. Only do this for a
+build you downloaded from this project's Releases page.
+
+To remove only the quarantine flag instead:
+
+```sh
+xattr -dr com.apple.quarantine "/Applications/Santa Photo Booth.app"
+```
+
 ## Email setup (recommended)
 
 Use **Gmail** with an App Password: enable 2-Step Verification on the Google account, then create a 16-character App Password at `myaccount.google.com/apppasswords` and paste it into the admin panel's SMTP password field. Use the full Gmail address as the SMTP user. A normal Google sign-in password will be rejected.
